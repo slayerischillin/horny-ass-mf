@@ -1,90 +1,106 @@
-// Curated 520+ Unique Mother Characters across Anime, Music & Celebrities, Gaming, Comics/Movies & Myth/Original
+// Curated 850+ Unique Characters across Anime, Music & Celebrities, Gaming, Comics/Movies & Myth/Original
 const FEATURED_MOTHERS = [
   {
     name: 'Yoruichi Shihouin',
     shortName: 'Yoruichi',
+    role: 'Flash Goddess',
+    customTitle: 'Yoruichi Shihouin',
     universe: 'Bleach',
     worldId: 'bleach',
     category: 'Anime',
     accent: '#a855f7',
     vibe: 'Flash Goddess • Former Squad 2 Captain • Teasing & Unmatched Speed',
-    situation: 'Yoruichi Shihouin is your mother. After years of watching you train in secret at Urahara Shop, she drops down from the rafters in a burst of golden Shunpo lightning to test whether you inherited her Shunko.'
+    situation: 'Yoruichi Shihouin drops effortlessly from the rafters of Urahara Shop in a crackle of golden Shunpo static, landing inches in front of you with a teasing grin to see what you are really made of.'
   },
   {
     name: 'Mitsuri Kanroji',
     shortName: 'Mitsuri',
+    role: 'Love Hashira',
+    customTitle: 'Mitsuri Kanroji',
     universe: 'Demon Slayer',
     worldId: 'demon-slayer',
     category: 'Anime',
     accent: '#f472b6',
     vibe: 'Love Hashira • Superhuman Strength • Warm & Fiercely Protective',
-    situation: 'Mitsuri Kanroji is your mother. She greets you at the Love Estate with mountains of sakura mochi, humming cheerfully until a Kasugai Crow brings word of an Upper Moon spotted near your patrol route.'
+    situation: 'Mitsuri Kanroji greets you at the Love Estate after sunset with warm sakura mochi and a bright smile, leaning in close as she asks how your latest mission went.'
   },
   {
     name: 'Hinata Hyuga',
     shortName: 'Hinata',
+    role: 'Byakugan Princess',
+    customTitle: 'Hinata Hyuga',
     universe: 'Naruto',
     worldId: 'naruto',
     category: 'Anime',
     accent: '#818cf8',
     vibe: 'Byakugan Heiress • Gentle Fist Master • Devoted & Quietly Fierce',
-    situation: 'Hinata Hyuga is your mother, and Naruto is your deadbeat father who stayed buried in Hokage paperwork. You return to the Hidden Leaf after disappearing for three years, and Hinata is waiting at the gates.'
+    situation: 'Under the lantern light at the Hidden Leaf training grounds, Hinata Hyuga finishes a Gentle Fist kata, catches her breath, and turns toward you with a soft smile.'
   },
   {
     name: 'Becky G',
     shortName: 'Becky G',
+    role: 'Music & Pop Icon',
+    customTitle: 'Becky G',
     defaultAvatar: 'assets/mothers/becky-g.jpg',
     universe: 'Music & Pop Icon',
     worldId: 'custom',
     category: 'Music & Celebs',
     accent: '#fb7185',
-    vibe: 'Inglewood Superstar • Latin Pop Queen • Driven & Ride-or-Die',
-    situation: 'Becky G is your mother. Backstage in her Los Angeles dressing room after wrapping a sold-out show, she kicks off her boots, grabs two cold water bottles from the mini-fridge, and tosses one to you while asking why you ignored her calls all afternoon.'
+    vibe: 'Inglewood Superstar • Latin Pop Queen • Playful & Bold',
+    situation: 'Backstage in her private Los Angeles green room after wrapping a sold-out show, Becky G kicks off her heels, grabs two cold drinks from the mini-fridge, and leans against the counter with a playful grin as the door clicks shut.'
   },
   {
     name: 'Nicki Minaj',
     shortName: 'Nicki Minaj',
     searchName: 'Nicki Minaj',
+    role: 'Queen of Rap',
+    customTitle: 'Nicki Minaj',
     defaultAvatar: 'assets/mothers/nicki-minaj.jpg',
     universe: 'Hip-Hop Royalty',
     worldId: 'custom',
     category: 'Music & Celebs',
     accent: '#ec4899',
     vibe: 'Queen of Rap • Trinidad & Queens Mogul • Sharp-Tongued & Fierce',
-    situation: 'Nicki Minaj is your mother. It is 2 AM inside her private Manhattan studio; she hits pause on the vocal track, spins her chair toward the doorway when you walk in, and asks straight up where you have been.'
+    situation: 'At 2 AM inside her private Manhattan studio, Nicki Minaj hits pause on an unreleased track, spins her chair toward the doorway when you step in, and looks you up and down with a confident smirk.'
   },
   {
     name: 'Midnight (Nemuri Kayama)',
     shortName: 'Midnight',
     searchName: 'Nemuri Kayama',
+    role: 'R-Rated Pro Hero',
+    customTitle: 'Midnight (Nemuri Kayama)',
     universe: 'My Hero Academia',
     worldId: 'custom',
     category: 'Anime',
     accent: '#c084fc',
     vibe: 'R-Rated Pro Hero • UA High Faculty • Somnambulist Quirk & Confident',
-    situation: 'Midnight (Nemuri Kayama) is your mother. She leans against the doorframe of UA High’s empty Ground Beta gym after training wraps up, holding a fresh towel and eyeing the bruised knuckles you tried to hide behind your back.'
+    situation: 'Midnight leans against the doorframe of UA High’s empty Ground Beta gym after training wraps up, twirling her whip lazily and eyeing you with an amused smirk.'
   },
   {
     name: 'Kim Kardashian',
     shortName: 'Kim Kardashian',
     searchName: 'Kim Kardashian',
+    role: 'Calabasas Mogul',
+    customTitle: 'Kim Kardashian',
     universe: 'Cinema, TV & Fashion Stars',
     worldId: 'custom',
     category: 'Music & Celebs',
     accent: '#f06e4f',
-    vibe: 'Calabasas Mogul • Fashion & Media Icon • Driven & Protective',
-    situation: 'Kim Kardashian is your mother. In her quiet Calabasas kitchen after the crew packs up for the night, she slides her phone across the marble island showing a viral clip of you downtown and waits for your side of the story.'
+    vibe: 'Calabasas Mogul • Fashion & Media Icon • Driven & Unfiltered',
+    situation: 'In her sleek Calabasas penthouse lounge after the glam crew clears out for the night, Kim Kardashian sets her glass on the marble island and invites you to take a seat beside her.'
   },
   {
     name: 'Ally Lotti',
     shortName: 'Ally Lotti',
     searchName: 'Ally Lotti',
+    role: 'LA Lifestyle & Fashion',
+    customTitle: 'Ally Lotti',
     universe: 'Music & Lifestyle',
     worldId: 'custom',
     category: 'Music & Celebs',
     accent: '#f06e4f',
     vibe: 'LA Fashion & Music Scene • Bold, Confident & Unfiltered',
-    situation: 'Ally Lotti is your mother. Out on the Hollywood Hills patio overlooking the city lights with music playing low from inside, she looks over her sunglasses as you step out onto the deck.'
+    situation: 'Out on the Hollywood Hills patio overlooking the city lights with music playing low from inside, Ally Lotti lowers her sunglasses and smiles as you step out onto the deck.'
   },
   {
     name: 'Juice WRLD',
@@ -356,8 +372,8 @@ function buildMotherCatalog() {
       name: f.name,
       searchName: f.searchName || f.name,
       defaultAvatar: f.defaultAvatar || '',
-      role: f.role || 'Mother',
-      title: f.customTitle || `${f.shortName} is your mother`,
+      role: f.role || 'Character',
+      title: f.customTitle || f.name,
       universe: f.universe,
       worldId: f.worldId,
       category: f.category,
@@ -371,19 +387,17 @@ function buildMotherCatalog() {
     for (const rawName of names) {
       const cleanName = String(rawName).trim();
       if (!cleanName) continue;
-      const shortName = cleanName.split(' ')[0];
-      const displayLabel = cleanName.split(' ').length <= 2 ? cleanName : shortName;
       pushEntry({
         name: cleanName,
         searchName: cleanName,
-        role: 'Mother',
-        title: `${displayLabel} is your mother`,
+        role: 'Character',
+        title: cleanName,
         universe,
         worldId,
         category,
         accent,
         vibe: `${universe} · ${vibe}`,
-        situation: `${cleanName} (${universe}) is your mother. You catch up with her directly inside the ${universe} world right as she turns her attention to you, waiting to hear what you want to do next.`
+        situation: `You cross paths with ${cleanName} inside the ${universe} world during a quiet, charged moment. They turn their full attention toward you, curious what you are going to say or do next.`
       });
     }
   }

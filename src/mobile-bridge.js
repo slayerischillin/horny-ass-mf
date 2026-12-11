@@ -292,6 +292,7 @@
       `Situation: ${chat.situation || ''}`,
       chat.worldRules ? `World Rules: ${chat.worldRules}` : '',
       `[DAILY LIFE & APPEARANCE]\nDay: ${life.day} | Level: ${life.level}\nToday's Routine: ${life.lastRoutine}\nCurrently Wearing: ${life.currentOutfit}`,
+      `RULES (STRICT):\n- NEVER repeat or rephrase lines from your earlier messages.\n- NEVER stall with vague cliffhangers ("there's something I need to tell you", "trust me"). Answer questions directly and move the scene forward.\n- Match ${persona?.name || 'the user'}'s exact tone and energy with real personality.`,
       isTexting
         ? `Respond in Texting Mode as ${charName} — direct, natural chat messages as if texting on a phone. Never write dialogue or actions for ${persona?.name || 'the user'}.`
         : `Respond in vivid third-person narrative as ${charName} and NPCs only. Never control ${persona?.name || 'the user'}.`
@@ -313,6 +314,8 @@
         model: store.settings.model || 'qwen2.5:7b',
         messages,
         temperature: Number(store.settings.temperature) || 0.85,
+        frequency_penalty: 0.55,
+        presence_penalty: 0.45,
         stream: true
       })
     });

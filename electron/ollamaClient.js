@@ -47,6 +47,8 @@ async function streamChat({ endpoint, model, apiKey, messages, temperature = 0.8
       model: model || 'qwen2.5:7b',
       messages,
       temperature,
+      frequency_penalty: 0.55,
+      presence_penalty: 0.45,
       stream: true
     })
   });
