@@ -1,3 +1,5 @@
+const { getCharacterLoreSection } = require('./characterLore');
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was', 'one', 'our', 'out',
   'day', 'get', 'has', 'him', 'his', 'how', 'man', 'new', 'now', 'old', 'see', 'two', 'way', 'who', 'boy',
@@ -293,6 +295,8 @@ CORE ROLEPLAY & INTELLIGENCE RULES (STRICT):
       `=== PRIMARY NARRATOR / LEAD CHARACTER FOCUS ===\nName: ${chat.narratorName || 'Story Narrator'}${chat.narratorTraits ? `\nNotes: ${chat.narratorTraits}` : ''}`
     );
   }
+
+  sections.push(getCharacterLoreSection(npcName, universeLabel, chat.situation));
 
   if (mb.pinned.length > 0) {
     sections.push(`=== PINNED CORE TRUTHS (ALWAYS ACTIVE) ===\n${mb.pinned.map((p) => `• ${p.text}`).join('\n')}`);

@@ -150,7 +150,7 @@ ipcMain.handle('window:control', (_event, action) => {
 });
 
 ipcMain.handle('app:init', async () => {
-  const ollama = await checkOllamaStatus(store.settings.endpoint);
+  const ollama = await checkOllamaStatus(store.settings.endpoint, runtimeApiKey);
   if (ollama.online && ollama.models.length > 0) {
     const hasConfigured = ollama.models.some((m) => m.name === store.settings.model);
     if (!hasConfigured) {
@@ -244,7 +244,7 @@ ipcMain.handle('shell:openGoogleImages', async (_event, query) => {
 });
 
 ipcMain.handle('ollama:status', async () => {
-  return checkOllamaStatus(store.settings.endpoint);
+  return checkOllamaStatus(store.settings.endpoint, runtimeApiKey);
 });
 
 ipcMain.handle('settings:save', async (_event, payload) => {
@@ -277,7 +277,7 @@ ipcMain.handle('settings:save', async (_event, payload) => {
     runtimeApiKey = '';
   }
   saveStore(app, store);
-  const ollama = await checkOllamaStatus(store.settings.endpoint);
+  const ollama = await checkOllamaStatus(store.settings.endpoint, runtimeApiKey);
   return { store, ollama };
 });
 

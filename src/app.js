@@ -1736,9 +1736,25 @@ $('ollamaPill').onclick = async () => {
   state.ollama = await window.arcforge.checkOllama();
   renderOllamaHeader();
   if (!state.ollama.online) {
-    showError('Ollama is not responding on 127.0.0.1:11434. Start Ollama or check Settings.');
+    const ep = state.store?.settings?.endpoint || 'http://127.0.0.1:11434/v1';
+    const isMobileEnv = window.innerWidth <= 820 || !navigator.userAgent.includes('Electron');
+    if (isMobileEnv) {
+      showError(`Cannot reach ${ep}. On iPhone, pick PC Wi-Fi (10.0.0.9) or Groq/OpenRouter in Settings.`);
+      $('openSettingsBtn')?.click();
+    } else {
+      showError(`AI endpoint is offline (${ep}). Start Ollama or check Settings.`);
+    }
   }
 };
+
+document.querySelectorAll('[data-endpoint-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const ep = btn.dataset.endpointPreset || '';
+    const md = btn.dataset.modelPreset || '';
+    if (ep && $('setEndpoint')) $('setEndpoint').value = ep;
+    if (md && $('setModel')) $('setModel').value = md;
+  });
+});
 
 $('quickModelSelect').onchange = async (e) => {
   const res = await window.arcforge.saveSettings({ model: e.target.value });

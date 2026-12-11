@@ -7,28 +7,45 @@ function getOllamaRoot(endpoint) {
   return base.replace(/\/v1$/i, '');
 }
 
-async function checkOllamaStatus(endpoint) {
+async function checkOllamaStatus(endpoint, apiKey = '') {
+  const base = normalizeBaseUrl(endpoint);
   const root = getOllamaRoot(endpoint);
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
+    const timer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`${root}/api/tags`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      const models = Array.isArray(data.models)
+        ? data.models.map((m) => ({
+            name: m.name || m.model,
+            size: m.size || 0,
+            parameterSize: m.details?.parameter_size || '',
+            quantization: m.details?.quantization_level || ''
+          }))
+        : [];
+      return { online: true, models, error: null };
+    }
+  } catch {
+    // Fallback to OpenAI-compatible /models check
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const headers = {};
+    if (apiKey && apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+    const res = await fetch(`${base}/models`, { headers, signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) {
       return { online: false, models: [], error: `HTTP ${res.status}` };
     }
     const data = await res.json();
-    const models = Array.isArray(data.models)
-      ? data.models.map((m) => ({
-          name: m.name || m.model,
-          size: m.size || 0,
-          parameterSize: m.details?.parameter_size || '',
-          quantization: m.details?.quantization_level || ''
-        }))
-      : [];
+    const list = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+    const models = list.map((m) => ({ name: m.id || m.name || m.model })).filter((m) => m.name);
     return { online: true, models, error: null };
   } catch (err) {
-    return { online: false, models: [], error: err.message || 'Ollama offline' };
+    return { online: false, models: [], error: err.message || 'Endpoint offline' };
   }
 }
 

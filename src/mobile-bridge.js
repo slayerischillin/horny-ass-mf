@@ -267,18 +267,63 @@
   async function checkOllamaStatus(endpoint) {
     const base = String(endpoint || 'http://127.0.0.1:11434/v1').trim().replace(/\/+$/, '');
     const root = base.replace(/\/v1$/i, '');
+    const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 3000);
       const res = await fetch(`${root}/api/tags`, { signal: ctrl.signal });
       clearTimeout(t);
+      if (res.ok) {
+        const data = await res.json();
+        const models = Array.isArray(data.models) ? data.models.map((m) => ({ name: m.name || m.model })) : [];
+        return { online: true, models, error: null };
+      }
+    } catch {}
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4000);
+      const headers = {};
+      if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+      const res = await fetch(`${base}/models`, { headers, signal: ctrl.signal });
+      clearTimeout(t);
       if (!res.ok) return { online: false, models: [], error: `HTTP ${res.status}` };
       const data = await res.json();
-      const models = Array.isArray(data.models) ? data.models.map((m) => ({ name: m.name || m.model })) : [];
+      const list = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+      const models = list.map((m) => ({ name: m.id || m.name || m.model })).filter((m) => m.name);
       return { online: true, models, error: null };
     } catch (err) {
       return { online: false, models: [], error: err.message || 'Endpoint offline' };
     }
+  }
+
+  function buildCharacterLoreBlock(charName, worldName, situation) {
+    const canonMap = CATALOG.canonProfiles || {};
+    const uniMap = CATALOG.universeLore || {};
+    const key = String(charName || '').trim().toLowerCase();
+    const charEntry = ALL_CHARACTERS.find((c) => String(c.name || '').toLowerCase() === key || String(c.searchName || '').toLowerCase() === key) || null;
+    const profile = canonMap[key] || (charEntry?.searchName ? canonMap[charEntry.searchName.toLowerCase()] : null) || null;
+    const uniKey = String(charEntry?.universe || worldName || '').toLowerCase();
+    let uniLore = uniMap[uniKey] || '';
+    if (!uniLore) {
+      for (const [k, v] of Object.entries(uniMap)) {
+        if (uniKey.includes(k) || (charEntry?.category || '').toLowerCase().includes(k)) { uniLore = v; break; }
+      }
+    }
+    const lines = [`=== CANON CHARACTER LORE & PERSONALITY LOCK: ${charName} ===`];
+    if (charEntry) {
+      lines.push(`Origin / Universe: ${charEntry.universe} (${charEntry.category})`);
+      if (charEntry.vibe) lines.push(`Core Vibe: ${charEntry.vibe}`);
+    }
+    if (uniLore) lines.push(`Universe Rules: ${uniLore}`);
+    if (profile) {
+      lines.push(`Canon Personality: ${profile.personality}`);
+      lines.push(`Voice & Speech Style: ${profile.voice}`);
+      lines.push(`Canon Facts & Powers: ${profile.canon}`);
+    } else {
+      lines.push(`Canon Personality: Embody ${charName}'s exact canon personality, humor, powers, and chemistry from ${charEntry?.universe || worldName || 'their universe'}. Never act generic or unnecessarily strict unless canonically strict.`);
+    }
+    if (situation) lines.push(`Current Scene Anchor: ${situation}`);
+    return lines.join('\n');
   }
 
   function buildSystemPrompt(chat, persona, worldObj) {
@@ -289,7 +334,7 @@
     const parts = [
       `You are roleplaying as ${charName} in ${worldObj?.name || chat.worldName || 'this universe'}.`,
       `User Persona: ${pInfo}.`,
-      `Situation: ${chat.situation || ''}`,
+      buildCharacterLoreBlock(charName, worldObj?.name || chat.worldName, chat.situation),
       chat.worldRules ? `World Rules: ${chat.worldRules}` : '',
       `[DAILY LIFE & APPEARANCE]\nDay: ${life.day} | Level: ${life.level}\nToday's Routine: ${life.lastRoutine}\nCurrently Wearing: ${life.currentOutfit}`,
       `RULES (STRICT):\n- NEVER repeat or rephrase lines from your earlier messages.\n- NEVER stall with vague cliffhangers ("there's something I need to tell you", "trust me"). Answer questions directly and move the scene forward.\n- Match ${persona?.name || 'the user'}'s exact tone and energy with real personality.`,
