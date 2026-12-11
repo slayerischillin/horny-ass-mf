@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "pack": "electron-builder --win portable --x64",
-    "build:mobile-catalog": "node -e \"const fs=require('fs'); const {WORLDS}=require('./electron/worlds'); const {ALL_CHARACTERS, hydrateCharacter}=require('./electron/characterUniverse'); const {CANON_PROFILES, UNIVERSE_LORE}=require('./electron/characterLore'); const chars=ALL_CHARACTERS.map(c=>hydrateCharacter(c,{},null)); fs.writeFileSync('src/mobile-catalog.js', 'window.__ARCFORGE_CATALOG__=' + JSON.stringify({worlds:WORLDS, characters:chars, canonProfiles:CANON_PROFILES, universeLore:UNIVERSE_LORE}) + ';\\n');\""
+    "build:mobile-catalog": "node -e \"const fs=require('fs'); const {WORLDS}=require('./electron/worlds'); const {ALL_CHARACTERS, hydrateCharacter}=require('./electron/characterUniverse'); const {CANON_PROFILES, UNIVERSE_LORE}=require('./electron/characterLore'); const chars=ALL_CHARACTERS.map(c=>hydrateCharacter(c,{},null)); const payload={worlds:WORLDS, characters:chars, canonProfiles:CANON_PROFILES, universeLore:UNIVERSE_LORE}; const json=JSON.stringify(payload); fs.writeFileSync('src/mobile-catalog.json', json); fs.writeFileSync('src/mobile-catalog.js', 'window.__ARCFORGE_CATALOG__=' + json + ';\\n');\""
   },
   "build": {
     "appId": "com.arcforge.worlds",

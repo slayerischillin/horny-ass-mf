@@ -4,9 +4,42 @@
 
   const STORAGE_KEY = 'arcforge_mobile_store_v1';
   const API_KEY_STORAGE = 'arcforge_mobile_api_key_v1';
-  const CATALOG = window.__ARCFORGE_CATALOG__ || { worlds: [], characters: [] };
-  const WORLDS = CATALOG.worlds || [];
-  const ALL_CHARACTERS = CATALOG.characters || [];
+  const OTA_CATALOG_KEY = 'arcforge_ota_catalog_v1';
+  const OTA_CATALOG_URL = 'https://raw.githubusercontent.com/slayerischillin/horny-ass-mf/main/src/mobile-catalog.json';
+  const DEFAULT_PC_LAN_ENDPOINT = 'http://10.0.0.9:11434/v1';
+
+  let CATALOG = window.__ARCFORGE_CATALOG__ || { worlds: [], characters: [], canonProfiles: {}, universeLore: {} };
+  try {
+    const otaRaw = localStorage.getItem(OTA_CATALOG_KEY);
+    if (otaRaw) {
+      const otaParsed = JSON.parse(otaRaw);
+      if (Array.isArray(otaParsed?.characters) && otaParsed.characters.length > 0) {
+        CATALOG = otaParsed;
+      }
+    }
+  } catch {}
+  let WORLDS = CATALOG.worlds || [];
+  let ALL_CHARACTERS = CATALOG.characters || [];
+
+  async function syncOtaCatalog() {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(`${OTA_CATALOG_URL}?t=${Date.now()}`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) return false;
+      const fresh = await res.json();
+      if (Array.isArray(fresh?.characters) && fresh.characters.length > 0) {
+        CATALOG = fresh;
+        WORLDS = fresh.worlds || WORLDS;
+        ALL_CHARACTERS = fresh.characters;
+        cachedShuffled = null;
+        try { localStorage.setItem(OTA_CATALOG_KEY, JSON.stringify(fresh)); } catch {}
+        return true;
+      }
+    } catch {}
+    return false;
+  }
 
   const streamListeners = new Set();
   const storeListeners = new Set();
@@ -18,10 +51,11 @@
   }
 
   function createDefaultStore() {
+    const isMobileDevice = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
     return {
       version: 2,
       settings: {
-        endpoint: 'http://127.0.0.1:11434/v1',
+        endpoint: isMobileDevice ? DEFAULT_PC_LAN_ENDPOINT : 'http://127.0.0.1:11434/v1',
         model: 'qwen2.5:7b',
         temperature: 0.85,
         autoExtractMemory: true,
@@ -402,7 +436,23 @@
 
   window.arcforge = {
     init: async () => {
-      const ollama = await checkOllamaStatus(store.settings.endpoint);
+      syncOtaCatalog().then((updated) => {
+        if (updated) {
+          for (const cb of storeListeners) {
+            try { cb(store); } catch {}
+          }
+        }
+      });
+      const isMobileDevice = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+      let ollama = await checkOllamaStatus(store.settings.endpoint);
+      if (!ollama.online && isMobileDevice && store.settings.endpoint === 'http://127.0.0.1:11434/v1') {
+        const lanCheck = await checkOllamaStatus(DEFAULT_PC_LAN_ENDPOINT);
+        if (lanCheck.online) {
+          store.settings.endpoint = DEFAULT_PC_LAN_ENDPOINT;
+          saveStore();
+          ollama = lanCheck;
+        }
+      }
       return { store, worlds: WORLDS, mothersCount: ALL_CHARACTERS.length, ollama };
     },
     queryMothers: async (payload = {}) => {
