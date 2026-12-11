@@ -58,30 +58,26 @@ async function fetchJikanPortrait(name) {
 async function fetchWikipediaPortrait(query) {
   const headers = { 'User-Agent': 'ArcforgeWorlds/1.0 (local desktop app)' };
   try {
+    const pageImg = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=600&format=json`,
+      { headers }
+    );
+    if (pageImg.ok) {
+      const data = await pageImg.json();
+      const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+      for (const p of pages) {
+        if (p?.thumbnail?.source) return p.thumbnail.source;
+      }
+    }
     const slug = encodeURIComponent(String(query).trim().replace(/\s+/g, '_'));
     const direct = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, { headers });
     if (direct.ok) {
       const data = await direct.json();
+      if (data?.originalimage?.source && data.type !== 'disambiguation') {
+        return data.originalimage.source;
+      }
       if (data?.thumbnail?.source && data.type !== 'disambiguation') {
         return data.thumbnail.source;
-      }
-    }
-    // Search fallback
-    const sr = await fetch(
-      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`,
-      { headers }
-    );
-    if (!sr.ok) return '';
-    const srJson = await sr.json();
-    const hits = srJson?.query?.search || [];
-    for (const hit of hits) {
-      const titleSlug = encodeURIComponent(String(hit.title).replace(/\s+/g, '_'));
-      const sum = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${titleSlug}`, { headers });
-      if (sum.ok) {
-        const d = await sum.json();
-        if (d?.thumbnail?.source && d.type !== 'disambiguation') {
-          return d.thumbnail.source;
-        }
       }
     }
     return '';

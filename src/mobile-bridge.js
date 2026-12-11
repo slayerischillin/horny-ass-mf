@@ -378,11 +378,71 @@
       }));
       return { totalCatalog: ALL_CHARACTERS.length, totalMatched: filtered.length, items };
     },
-    resolveMotherPortrait: async (id) => store.motherPortraits?.[id] || '',
-    setMotherPortrait: async ({ motherId, imageUrl }) => {
-      if (imageUrl) store.motherPortraits[motherId] = imageUrl;
-      saveStore();
-      return { avatar: store.motherPortraits[motherId] || '' };
+    resolveMotherPortrait: async (id) => {
+      if (store.motherPortraits?.[id]) return store.motherPortraits[id];
+      const m = ALL_CHARACTERS.find((x) => x.id === id);
+      if (!m) return '';
+      const q = m.searchName || m.name;
+      let url = '';
+      if (m.category === 'Anime') {
+        try {
+          const r = await fetch('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              query: 'query($s:String){Character(search:$s){image{large}}}',
+              variables: { s: q }
+            })
+          });
+          if (r.ok) {
+            const j = await r.json();
+            const img = j?.data?.Character?.image?.large || '';
+            if (img && !img.includes('default.jpg')) url = img;
+          }
+        } catch {}
+        if (!url) {
+          try {
+            const r = await fetch(`https://api.jikan.moe/v4/characters?q=${encodeURIComponent(q)}&limit=1`);
+            if (r.ok) {
+              const j = await r.json();
+              const img = j?.data?.[0]?.images?.jpg?.image_url || '';
+              if (img && !img.includes('questionmark')) url = img;
+            }
+          } catch {}
+        }
+      }
+      if (!url) {
+        try {
+          const r = await fetch(
+            `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=600&origin=*&format=json`
+          );
+          if (r.ok) {
+            const j = await r.json();
+            const pages = Object.values(j?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+            for (const p of pages) {
+              if (p?.thumbnail?.source) { url = p.thumbnail.source; break; }
+            }
+          }
+        } catch {}
+      }
+      if (url) {
+        store.motherPortraits[id] = url;
+        saveStore();
+      }
+      return url;
+    },
+    setMotherPortrait: async ({ motherId, mode, imageUrl }) => {
+      let saved = '';
+      if (mode === 'pickFile') {
+        saved = await window.arcforge.pickAvatarFile('pfp');
+      } else if (imageUrl) {
+        saved = String(imageUrl).trim();
+      }
+      if (saved) {
+        store.motherPortraits[motherId] = saved;
+        saveStore();
+      }
+      return store.motherPortraits[motherId] || '';
     },
     openGoogleImages: async (query) => {
       window.open(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`, '_blank');

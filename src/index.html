@@ -527,8 +527,18 @@
     <div class="pfp-picker-box" style="margin-top:12px;">
       <div class="avatar lg round" id="motherPfpPreview">M</div>
       <div style="display:flex;flex-direction:column;gap:8px;flex:1;">
+        <div id="motherGoogleStyleWrap" hidden>
+          <label class="field-label" style="margin-top:0;">Google Search Style</label>
+          <select class="input" id="motherGoogleStyleSelect" style="margin-bottom:4px;">
+            <option value="">Default Portrait</option>
+            <option value="leggings outfit">Leggings</option>
+            <option value="booty shorts outfit">Booty Shorts</option>
+            <option value="bikini">Bikini</option>
+            <option value="hot glamour photoshoot">Glamour / Streetwear</option>
+          </select>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn primary" type="button" id="motherOpenGoogleBtn">Search Images</button>
+          <button class="btn primary" type="button" id="motherOpenGoogleBtn">Search Google Images</button>
           <button class="btn" type="button" id="motherUploadPfpBtn">Upload File</button>
         </div>
       </div>

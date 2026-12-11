@@ -1440,10 +1440,25 @@ const motherObserver = new IntersectionObserver(
   { rootMargin: '180px' }
 );
 
+const MINOR_SAFEGUARD_RE = /\b(boruto|sarada|himawari|sumire|tanjiro|nezuko|kanao|ochaco|izuku|bakugo|momo yaoyorozu|kyoka jiro|mina ashido|nejire|maki zenin|nobara|megumi|yuji itadori|yuta okkotsu|toshiro|momo hinamori|rukia|orihime|hanabi|moegi|momo ayase|aira shiratori|vamola|rika takanashi|rikka takanashi|anya|ellie williams|x-23|moana|kim possible|uzi doorman|pomni|millie bobby|xochitl|isabela merced|rachel zegler)\b/i;
+
+function canUseAdultSearchStyle(m) {
+  if (!state.store?.settings?.uncensored) return false;
+  const hay = `${m?.name || ''} ${m?.universe || ''}`;
+  return !MINOR_SAFEGUARD_RE.test(hay);
+}
+
 function openMotherPfpModal(m, crestEl) {
   currentPfpMother = { m, crestEl };
   $('motherPfpTitle').textContent = `PFP for ${m.name}`;
   $('motherPfpUrlInput').value = '';
+  const styleWrap = $('motherGoogleStyleWrap');
+  const styleSel = $('motherGoogleStyleSelect');
+  if (styleWrap && styleSel) {
+    const allowed = canUseAdultSearchStyle(m);
+    styleWrap.hidden = !allowed;
+    if (!allowed) styleSel.value = '';
+  }
   renderAvatar($('motherPfpPreview'), m.avatar || '', m.name.slice(0, 2));
   $('motherPfpDialog').showModal();
 }
@@ -1451,7 +1466,9 @@ function openMotherPfpModal(m, crestEl) {
 $('motherOpenGoogleBtn').onclick = () => {
   if (!currentPfpMother) return;
   const { m } = currentPfpMother;
-  window.arcforge.openGoogleImages(`${m.name} ${m.universe}`);
+  const style = canUseAdultSearchStyle(m) ? ($('motherGoogleStyleSelect')?.value || '').trim() : '';
+  const query = style ? `${m.name} ${m.universe} ${style}` : `${m.name} ${m.universe}`;
+  window.arcforge.openGoogleImages(query);
 };
 
 $('motherUploadPfpBtn').onclick = async () => {
