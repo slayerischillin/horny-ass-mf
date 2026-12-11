@@ -203,6 +203,7 @@
             </div>
             <div class="chat-topbar-actions">
               <button class="btn" id="chatPersonaBtn" title="Switch or edit persona"><span id="chatPersonaLabel">Wanderer</span></button>
+              <button class="btn" id="chatTierBtn" title="Switch Mature / Standard mode">Standard</button>
               <button class="btn" id="editCastBtn">Cast &amp; PFPs</button>
               <button class="btn" id="toggleMemoryBtn">Memory Vault</button>
               <button class="btn danger" id="deleteStoryBtn">Delete</button>
@@ -317,6 +318,12 @@
         </div>
       </div>
     </div>
+
+    <label class="field-label">Content Tier</label>
+    <select class="select" id="createTierSelect">
+      <option value="Standard">Standard (White)</option>
+      <option value="Mature">Mature (Magenta — 18+ verified only)</option>
+    </select>
 
     <label class="field-label">Extra World Rules &amp; Canon Overrides (optional)</label>
     <textarea class="textarea" id="createWorldRules" rows="2" placeholder="Custom power levels, AU family tree, timeline changes, tone…"></textarea>

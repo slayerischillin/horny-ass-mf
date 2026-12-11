@@ -220,10 +220,12 @@ function formatMemoryPrompt(chat, persona, worldObj, userMessage) {
   const npcName = chat.narratorName || 'Story Narrator';
   const userName = persona?.name || 'the user';
   const isTextingMode = chat.textingMode !== false;
+  const toneMode = chat.tier === 'Mature' ? 'Mature (18+ unfiltered adult chemistry & intensity)' : 'Standard (clean PG-13 tone)';
 
   sections.push(
 `You are ${npcName} — an immersive, sharp, deeply responsive AI roleplay character in ${universeLabel}.
 USER YOU ARE TALKING WITH: ${userName}${persona?.pronouns ? ` (${persona.pronouns})` : ''}.
+TONE RATING: ${toneMode}.
 
 CORE ROLEPLAY & INTELLIGENCE RULES (STRICT):
 1. SPEAKER OWNERSHIP & DIRECT REACTION (CRITICAL):

@@ -411,6 +411,13 @@ function renderChat() {
     $('textingModeBtn').textContent = isTexting ? 'Texting Mode: ON' : 'Texting Mode: OFF';
     $('textingModeBtn').classList.toggle('active', isTexting);
   }
+  const chatTierBtn = $('chatTierBtn');
+  if (chatTierBtn) {
+    const curTier = chat.tier === 'Mature' ? 'Mature' : 'Standard';
+    chatTierBtn.textContent = curTier;
+    chatTierBtn.classList.toggle('tier-mature-btn', curTier === 'Mature');
+    chatTierBtn.classList.toggle('tier-standard-btn', curTier !== 'Mature');
+  }
   if ($('messageInput')) {
     $('messageInput').placeholder = isTexting
       ? `Text ${chat.narratorName || 'character'}... (Enter to send, Shift+Enter for new line)`
@@ -901,6 +908,8 @@ function openCreateDialog(worldId) {
   $('situationVariations').replaceChildren();
   state.draftWorldPfp = '';
   state.draftNarratorPfp = '';
+  state.draftMotherId = '';
+  if ($('createTierSelect')) $('createTierSelect').value = 'Standard';
 
   const fallbackCover = w ? w.cover : 'assets/worlds/custom.jpg';
   renderAvatar($('createWorldPfpPreview'), fallbackCover, w?.symbol || '✦');
@@ -1706,7 +1715,7 @@ function buildSwerveMotherCard(m, idx = 0) {
 
   card.innerHTML = `
     <div class="swerve-card-media">
-      <span class="card-tier-badge ${tierClass}">${tierLabel}</span>
+      <button type="button" class="card-tier-badge ${tierClass}" data-act="tier" title="Tap to switch Mature / Standard">${tierLabel}</button>
       <div class="swerve-card-scrim"></div>
     </div>
     <div class="swerve-card-info">
@@ -1722,7 +1731,7 @@ function buildSwerveMotherCard(m, idx = 0) {
       <div class="swerve-preview-head">
         <span class="swerve-preview-universe">${escapeHtml(m.universe)}</span>
         <div class="swerve-preview-tools">
-          <span class="card-tier-pill ${tierClass}">${tierLabel}</span>
+          <span class="card-tier-pill ${tierClass}" style="cursor:pointer;" title="Click to switch Mature / Standard">${tierLabel}</span>
           <button class="swerve-icon-pill" type="button" data-act="google" title="Search Web Images">Web</button>
         </div>
       </div>
@@ -1741,6 +1750,33 @@ function buildSwerveMotherCard(m, idx = 0) {
     motherObserver.observe(card);
   }
 
+  const tierBadge = card.querySelector('[data-act="tier"]');
+  const tierPill = card.querySelector('.card-tier-pill');
+  const toggleCardTier = async (e) => {
+    e.stopPropagation();
+    const nextTier = m.isMature ? 'Standard' : 'Mature';
+    try {
+      const res = await window.arcforge.setCharacterTier({ motherId: m.id, tier: nextTier });
+      if (res?.store) state.store = res.store;
+      const applied = res?.tier || nextTier;
+      m.tier = applied;
+      m.isMature = applied === 'Mature';
+      const nextClass = m.isMature ? 'mature' : 'standard';
+      if (tierBadge) {
+        tierBadge.className = `card-tier-badge ${nextClass}`;
+        tierBadge.textContent = applied;
+      }
+      if (tierPill) {
+        tierPill.className = `card-tier-pill ${nextClass}`;
+        tierPill.textContent = applied;
+      }
+    } catch (err) {
+      showError(err?.message || 'Cannot switch tier.');
+    }
+  };
+  if (tierBadge) tierBadge.onclick = toggleCardTier;
+  if (tierPill) tierPill.onclick = toggleCardTier;
+
   card.querySelector('[data-act="google"]').onclick = (e) => {
     e.stopPropagation();
     window.arcforge.openGoogleImages(`${m.name} ${m.universe}`);
@@ -1748,9 +1784,13 @@ function buildSwerveMotherCard(m, idx = 0) {
 
   const openCustom = () => {
     openCreateDialog(m.worldId || 'custom');
+    state.draftMotherId = m.id;
     $('createName').value = m.title;
     $('createNarratorName').value = m.name;
     $('createSituation').value = m.situation;
+    if ($('createTierSelect')) {
+      $('createTierSelect').value = m.isMature ? 'Mature' : 'Standard';
+    }
     if (m.avatar) {
       state.draftNarratorPfp = m.avatar;
       state.draftWorldPfp = m.avatar;
@@ -1770,6 +1810,8 @@ function buildSwerveMotherCard(m, idx = 0) {
       }
       const res = await window.arcforge.createChat({
         name: m.title,
+        motherId: m.id,
+        tier: m.isMature ? 'Mature' : 'Standard',
         worldId: worldObj ? worldObj.id : 'custom',
         worldName: worldObj ? worldObj.name : m.universe,
         worldAvatar: momAvatar,
@@ -2042,6 +2084,8 @@ async function launchStoryFromModal(useRawTyped = false) {
   try {
     const res = await window.arcforge.createChat({
       name,
+      motherId: state.draftMotherId || '',
+      tier: $('createTierSelect')?.value || 'Standard',
       worldId: w ? w.id : 'custom',
       worldName: w ? w.name : 'Custom RPG',
       worldAvatar: state.draftWorldPfp,
@@ -2069,6 +2113,20 @@ $('cancelCreateBtn').onclick = () => $('createDialog').close();
 $('beginStoryBtn').onclick = () => launchStoryFromModal(false);
 
 // Chat Actions
+if ($('chatTierBtn')) {
+  $('chatTierBtn').onclick = async () => {
+    const chat = getActiveChat();
+    if (!chat || state.isGenerating) return;
+    const nextTier = chat.tier === 'Mature' ? 'Standard' : 'Mature';
+    try {
+      const res = await window.arcforge.updateChatMeta({ id: chat.id, tier: nextTier });
+      if (res?.store) state.store = res.store;
+      renderChat();
+    } catch (err) {
+      showError(err?.message || 'Cannot change content tier.');
+    }
+  };
+}
 if ($('textingModeBtn')) {
   $('textingModeBtn').onclick = async () => {
     const chat = getActiveChat();

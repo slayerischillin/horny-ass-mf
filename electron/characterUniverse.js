@@ -56,10 +56,13 @@ function buildAllCharacters() {
 
 const ALL_CHARACTERS = buildAllCharacters();
 
-function hydrateCharacter(c, customPortraits = {}, cachedLookupFn = null) {
-  const custom = customPortraits[c.id];
-  const cached = custom || c.defaultAvatar || PORTRAIT_SEEDS[c.id] || (cachedLookupFn ? cachedLookupFn(c.id) : '');
+function hydrateCharacter(c, customPortraits = {}, cachedLookupFn = null, tierOverrides = {}, userCustomPortraits = {}) {
+  const custom = userCustomPortraits?.[c.id] ? customPortraits[c.id] : '';
+  const cached = custom || c.defaultAvatar || customPortraits[c.id] || PORTRAIT_SEEDS[c.id] || (cachedLookupFn ? cachedLookupFn(c.id) : '');
   const fallbackAsset = pickPortraitAsset(c);
+  const minor = MINOR_SAFEGUARD_RE.test(`${c?.name || ''} ${c?.universe || ''}`);
+  const ov = !minor ? tierOverrides?.[c.id] : null;
+  const tier = ov === 'Mature' || ov === 'Standard' ? ov : (c.tier || (c.isMature ? 'Mature' : 'Standard'));
 
   return {
     id: c.id,
@@ -70,8 +73,8 @@ function hydrateCharacter(c, customPortraits = {}, cachedLookupFn = null) {
     worldId: c.worldId,
     category: c.category,
     role: c.role,
-    isMature: Boolean(c.isMature),
-    tier: c.tier || (c.isMature ? 'Mature' : 'Standard'),
+    isMature: tier === 'Mature',
+    tier,
     accent: c.accent,
     vibe: c.vibe,
     situation: c.situation,
@@ -146,5 +149,6 @@ function searchCharacters(pool, rawQuery, cat = 'All') {
 module.exports = {
   ALL_CHARACTERS,
   hydrateCharacter,
-  searchCharacters
+  searchCharacters,
+  MINOR_SAFEGUARD_RE
 };

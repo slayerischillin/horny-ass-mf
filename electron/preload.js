@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('arcforge', {
   queryMothers: (payload) => ipcRenderer.invoke('mothers:query', payload),
   resolveMotherPortrait: (motherId) => ipcRenderer.invoke('mothers:resolvePortrait', motherId),
   setMotherPortrait: (payload) => ipcRenderer.invoke('mothers:setPortrait', payload),
+  setCharacterTier: (payload) => ipcRenderer.invoke('mothers:setTier', payload),
   openGoogleImages: (query) => ipcRenderer.invoke('shell:openGoogleImages', query),
   checkOllama: () => ipcRenderer.invoke('ollama:status'),
   saveSettings: (payload) => ipcRenderer.invoke('settings:save', payload),

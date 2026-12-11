@@ -4,7 +4,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const { WORLDS } = require('./worlds');
-const { ALL_CHARACTERS, hydrateCharacter, searchCharacters } = require('./characterUniverse');
+const { ALL_CHARACTERS, hydrateCharacter, searchCharacters, MINOR_SAFEGUARD_RE } = require('./characterUniverse');
 const { containsBannedContent, checkMinorSafety, checkCensorSafety } = require('./banList');
 const { ensureLifeState, grantXp, advanceDay } = require('./lifeSim');
 const { findCachedFile, resolveMotherPortrait, downloadToCache } = require('./portraitFetcher');
@@ -184,10 +184,16 @@ ipcMain.handle('mothers:query', (_event, payload = {}) => {
   const offset = Math.max(0, Number(payload.offset || 0));
   const limit = Math.min(120, Math.max(12, Number(payload.limit || 48)));
   const pool = payload.random && !q ? getShuffledCharacters(Boolean(payload.reshuffle)) : ALL_CHARACTERS;
-  const filtered = searchCharacters(pool, q, cat);
+  const withTier = pool.map((m) => {
+    const minor = MINOR_SAFEGUARD_RE.test(`${m?.name || ''} ${m?.universe || ''}`);
+    const ov = !minor ? store.tierOverrides?.[m.id] : null;
+    const tier = ov === 'Mature' || ov === 'Standard' ? ov : (m.tier || (m.isMature ? 'Mature' : 'Standard'));
+    return { ...m, tier, isMature: tier === 'Mature' };
+  });
+  const filtered = searchCharacters(withTier, q, cat);
 
   const page = filtered.slice(offset, offset + limit).map((m) =>
-    hydrateCharacter(m, store.motherPortraits || {}, (id) => findCachedFile(app, id))
+    hydrateCharacter(m, store.motherPortraits || {}, (id) => findCachedFile(app, id), store.tierOverrides || {}, store.userCustomPortraits || {})
   );
 
   return {
@@ -195,6 +201,22 @@ ipcMain.handle('mothers:query', (_event, payload = {}) => {
     totalMatched: filtered.length,
     items: page
   };
+});
+
+ipcMain.handle('mothers:setTier', (_event, payload) => {
+  const { motherId, tier } = payload || {};
+  const m = ALL_CHARACTERS.find((x) => x.id === motherId);
+  if (!m) throw new Error('Character not found');
+  const minor = MINOR_SAFEGUARD_RE.test(`${m?.name || ''} ${m?.universe || ''}`);
+  if (tier === 'Mature') {
+    if (minor) throw new Error('Underage/minor characters must stay Standard.');
+    if (!store.settings.uncensored) throw new Error('Mature mode requires 18+ birthday verification.');
+  }
+  const next = tier === 'Mature' ? 'Mature' : 'Standard';
+  if (!store.tierOverrides) store.tierOverrides = {};
+  store.tierOverrides[motherId] = next;
+  saveStore(app, store);
+  return { store, tier: next, isMature: next === 'Mature' };
 });
 
 ipcMain.handle('mothers:resolvePortrait', async (_event, motherId) => {
@@ -225,6 +247,8 @@ ipcMain.handle('mothers:setPortrait', async (_event, payload) => {
 
   if (saved) {
     store.motherPortraits[m.id] = saved;
+    if (!store.userCustomPortraits) store.userCustomPortraits = {};
+    store.userCustomPortraits[m.id] = true;
     saveStore(app, store);
   }
   return saved;
@@ -488,6 +512,7 @@ ipcMain.handle('chat:create', (_event, payload) => {
     personaSnapshot: String(payload.personaSnapshot || '').trim(),
     worldRules: String(payload.worldRules || '').trim(),
     situation: String(payload.situation || '').trim(),
+    tier: payload.tier === 'Mature' && store.settings.uncensored ? 'Mature' : 'Standard',
     textingMode: payload.textingMode !== false,
     messages: [],
     createdAt: Date.now(),
@@ -511,6 +536,7 @@ ipcMain.handle('chat:updateMeta', (_event, payload) => {
   if (payload.personaId !== undefined) chat.personaId = payload.personaId;
   if (payload.personaSnapshot !== undefined) chat.personaSnapshot = String(payload.personaSnapshot);
   if (payload.textingMode !== undefined) chat.textingMode = Boolean(payload.textingMode);
+  if (payload.tier !== undefined) chat.tier = payload.tier === 'Mature' && store.settings.uncensored ? 'Mature' : 'Standard';
   if (payload.narratorAvatar !== undefined) {
     chat.narratorAvatar = payload.narratorAvatar
       ? saveAvatarFromDataUrl(app, payload.narratorAvatar, 'narrator') || payload.narratorAvatar

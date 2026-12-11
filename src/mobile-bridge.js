@@ -67,6 +67,8 @@
       },
       activePersonaId: 'persona_default',
       motherPortraits: {},
+      userCustomPortraits: {},
+      tierOverrides: {},
       personas: [
         {
           id: 'persona_default',
@@ -105,6 +107,8 @@
           ...parsed,
           settings: { ...base.settings, ...(parsed.settings || {}) },
           motherPortraits: parsed.motherPortraits || {},
+          userCustomPortraits: parsed.userCustomPortraits || {},
+          tierOverrides: parsed.tierOverrides || {},
           personas: Array.isArray(parsed.personas) && parsed.personas.length ? parsed.personas : base.personas,
           chats: Array.isArray(parsed.chats) ? parsed.chats : []
         };
@@ -367,14 +371,36 @@
     return lines.join('\n');
   }
 
+  const MINOR_CHAR_RE = /\b(boruto|sarada|himawari|sumire|tanjiro|nezuko|kanao|ochaco|izuku|bakugo|momo yaoyorozu|kyoka jiro|mina ashido|nejire|maki zenin|nobara|megumi|yuji itadori|yuta okkotsu|toshiro|momo hinamori|rukia|orihime|hanabi|moegi|momo ayase|aira shiratori|vamola|rikka takanashi|anya|ellie williams|x-23|moana|kim possible|uzi doorman|pomni|millie bobby|xochitl|isabela merced|rachel zegler|power|kobeni|asa mitaka|hinata hyuga|sakura haruno|ino yamanaka|tenten|carrot|rebecca|kaya|futaba|ann takamaki|makoto niijima|haru okumura|yukari takeba|gwen stacy|batgirl|terra|america chavez|ms\. marvel|astrid hofferson|marceline|flame princess|katara|toph|azula|ty lee|mai avatar)\b/i;
+  function isMinorChar(m) {
+    return MINOR_CHAR_RE.test(`${m?.name || ''} ${m?.universe || ''}`);
+  }
+  function effectiveTier(m) {
+    if (isMinorChar(m)) return 'Standard';
+    const ov = store.tierOverrides?.[m.id];
+    if (ov === 'Mature' || ov === 'Standard') return ov;
+    return m.isMature ? 'Mature' : 'Standard';
+  }
+  function effectiveAvatar(m) {
+    if (store.userCustomPortraits?.[m.id] && store.motherPortraits?.[m.id]) {
+      return store.motherPortraits[m.id];
+    }
+    if (m.avatar && String(m.avatar).startsWith('assets/mothers/')) {
+      return m.avatar;
+    }
+    return store.motherPortraits?.[m.id] || m.avatar;
+  }
+
   function buildSystemPrompt(chat, persona, worldObj) {
     const charName = chat.narratorName || chat.name || 'Character';
     const life = ensureLifeState(chat);
     const isTexting = chat.textingMode !== false;
+    const toneMode = chat.tier === 'Mature' && store.settings.uncensored ? 'Mature (18+ unfiltered adult chemistry & intensity)' : 'Standard (clean PG-13 tone)';
     const pInfo = persona ? `${persona.name} (${persona.pronouns || 'they/them'}, ${persona.age || 'Adult'})` : 'User';
     const parts = [
       `You are roleplaying as ${charName} in ${worldObj?.name || chat.worldName || 'this universe'}.`,
       `User Persona: ${pInfo}.`,
+      `Tone Rating: ${toneMode}.`,
       buildCharacterLoreBlock(charName, worldObj?.name || chat.worldName, chat.situation),
       chat.worldRules ? `World Rules: ${chat.worldRules}` : '',
       `[DAILY LIFE & APPEARANCE]\nDay: ${life.day} | Level: ${life.level}\nToday's Routine: ${life.lastRoutine}\nCurrently Wearing: ${life.currentOutfit}`,
@@ -469,6 +495,15 @@
 
   window.arcforge = {
     init: async () => {
+      // Clear stale auto-cached URLs for characters that now ship bundled local photos
+      let purged = false;
+      for (const c of ALL_CHARACTERS) {
+        if (c.avatar && String(c.avatar).startsWith('assets/mothers/') && !store.userCustomPortraits?.[c.id] && store.motherPortraits?.[c.id]) {
+          delete store.motherPortraits[c.id];
+          purged = true;
+        }
+      }
+      if (purged) saveStore();
       syncOtaCatalog().then((updated) => {
         if (updated) {
           for (const cb of storeListeners) {
@@ -518,9 +553,13 @@
         cachedShuffled = [...ALL_CHARACTERS].sort(() => Math.random() - 0.5);
       }
       const pool = payload.random && !q ? (cachedShuffled || ALL_CHARACTERS) : ALL_CHARACTERS;
+      const withTier = pool.map((m) => {
+        const t = effectiveTier(m);
+        return { ...m, tier: t, isMature: t === 'Mature', avatar: effectiveAvatar(m) };
+      });
       const byCat = cat === 'Mature'
-        ? pool.filter((m) => Boolean(m.isMature))
-        : (cat !== 'All' ? pool.filter((m) => m.category === cat) : pool);
+        ? withTier.filter((m) => m.isMature)
+        : (cat !== 'All' ? withTier.filter((m) => m.category === cat) : withTier);
 
       let filtered = byCat;
       if (q) {
@@ -554,9 +593,22 @@
 
       const items = filtered.slice(offset, offset + limit).map((m) => ({
         ...m,
-        avatar: store.motherPortraits?.[m.id] || m.avatar
+        avatar: effectiveAvatar(m)
       }));
       return { totalCatalog: ALL_CHARACTERS.length, totalMatched: filtered.length, items };
+    },
+    setCharacterTier: async ({ motherId, tier }) => {
+      const m = ALL_CHARACTERS.find((x) => x.id === motherId);
+      if (!m) throw new Error('Character not found.');
+      if (tier === 'Mature') {
+        if (isMinorChar(m)) throw new Error('Underage/minor characters must stay Standard.');
+        if (!store.settings.uncensored) throw new Error('Mature mode requires 18+ birthday verification.');
+      }
+      const next = tier === 'Mature' ? 'Mature' : 'Standard';
+      if (!store.tierOverrides) store.tierOverrides = {};
+      store.tierOverrides[motherId] = next;
+      saveStore();
+      return { store, tier: next, isMature: next === 'Mature' };
     },
     resolveMotherPortrait: async (id) => {
       if (store.motherPortraits?.[id]) return store.motherPortraits[id];
@@ -676,7 +728,9 @@
         saved = String(imageUrl).trim();
       }
       if (saved) {
+        if (!store.userCustomPortraits) store.userCustomPortraits = {};
         store.motherPortraits[motherId] = saved;
+        store.userCustomPortraits[motherId] = true;
         saveStore();
       }
       return store.motherPortraits[motherId] || '';
@@ -782,6 +836,7 @@
         personaId: activeP?.id || store.activePersonaId,
         situation: String(payload.situation || '').trim(),
         worldRules: String(payload.worldRules || '').trim(),
+        tier: payload.tier === 'Mature' && store.settings.uncensored ? 'Mature' : 'Standard',
         textingMode: payload.textingMode !== false,
         messages: [],
         createdAt: Date.now(),
@@ -808,6 +863,7 @@
       const chat = findChat(payload.id || payload.chatId);
       if (!chat) throw new Error('Story not found.');
       if (payload.textingMode !== undefined) chat.textingMode = Boolean(payload.textingMode);
+      if (payload.tier !== undefined) chat.tier = payload.tier === 'Mature' && store.settings.uncensored ? 'Mature' : 'Standard';
       if (payload.name !== undefined) chat.name = String(payload.name).trim() || chat.name;
       if (payload.narratorName !== undefined) chat.narratorName = String(payload.narratorName).trim() || 'Story Narrator';
       if (payload.narratorTraits !== undefined) chat.narratorTraits = String(payload.narratorTraits);

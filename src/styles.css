@@ -1985,7 +1985,15 @@ dialog h2 { margin: 0 0 6px; font-size: 20px; }
   letter-spacing: 0.25px;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+.card-tier-badge:hover {
+  filter: brightness(1.12);
+}
+.card-tier-badge:active {
+  transform: scale(0.92);
 }
 .card-tier-badge.mature {
   color: #f472ff;
@@ -2013,4 +2021,14 @@ dialog h2 { margin: 0 0 6px; font-size: 20px; }
   color: #ffffff;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.btn.tier-mature-btn {
+  color: #f472ff;
+  background: rgba(217, 70, 239, 0.2);
+  border-color: rgba(232, 121, 249, 0.65);
+}
+.btn.tier-standard-btn {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.35);
 }
