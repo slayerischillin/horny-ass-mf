@@ -2283,6 +2283,37 @@ function setMobileDrawer(open) {
 }
 
 function initMobileNav() {
+  const dismissibleDialogs = ['createDialog', 'personaDialog', 'castDialog', 'settingsDialog', 'motherPfpDialog', 'editMsgDialog'];
+  for (const dlgId of dismissibleDialogs) {
+    const dlg = document.getElementById(dlgId);
+    if (!dlg || dlg.dataset.closeWired) continue;
+    dlg.dataset.closeWired = '1';
+
+    if (!dlg.querySelector('.modal-close-bar')) {
+      const bar = document.createElement('div');
+      bar.className = 'modal-close-bar';
+      const xBtn = document.createElement('button');
+      xBtn.type = 'button';
+      xBtn.className = 'modal-x-btn';
+      xBtn.setAttribute('aria-label', 'Close modal');
+      xBtn.textContent = '✕ Close';
+      xBtn.addEventListener('click', () => dlg.close());
+      bar.appendChild(xBtn);
+      dlg.prepend(bar);
+    }
+
+    dlg.addEventListener('click', (e) => {
+      if (e.target !== dlg || (e.clientX === 0 && e.clientY === 0)) return;
+      const rect = dlg.getBoundingClientRect();
+      const inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+      if (!inside) dlg.close();
+    });
+
+    new MutationObserver(() => {
+      if (dlg.open) dlg.scrollTop = 0;
+    }).observe(dlg, { attributes: true, attributeFilter: ['open'] });
+  }
+
   const menuBtn = document.getElementById('mobileMenuBtn');
   const backdrop = document.getElementById('mobileSidebarBackdrop');
   const sidebar = document.getElementById('appSidebar');
