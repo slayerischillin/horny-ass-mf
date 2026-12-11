@@ -2,6 +2,13 @@ name: Build iOS IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'electron/**'
+      - 'capacitor.config.json'
+      - '.github/workflows/build-ios-ipa.yml'
 
 jobs:
   build-ipa:
@@ -11,14 +18,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Install dependencies & Capacitor iOS
+      - name: Build mobile catalog & install Capacitor 7
         run: |
-          npm ci || npm install
           npm run build:mobile-catalog
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
-          npx cap add ios || true
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npx cap add ios
           npx cap sync ios
 
       - name: Enable ATS arbitrary loads for local/LAN LLM endpoints
@@ -30,16 +36,29 @@ jobs:
 
       - name: Archive unsigned iOS app
         run: |
-          xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            clean build
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_IDENTITY="" \
+              clean build
+          else
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_IDENTITY="" \
+              clean build
+          fi
 
       - name: Package IPA
         run: |
