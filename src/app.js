@@ -1335,12 +1335,20 @@ $('navCustomRpg').onclick = () => openCreateDialog('custom');
 $('heroQuickStartBtn').onclick = () => openCreateDialog('naruto');
 $('shuffleExploreBtn').onclick = () => loadExploreCharacters(true, true);
 $('heroPersonaBtn').onclick = () => $('navPersonas').click();
-$('worldSearchBtn').onclick = () => {
-  state.searchQuery = $('worldSearchInput').value;
+async function executeExploreSearch(scrollToResults = false) {
+  const inp = $('worldSearchInput');
+  state.searchQuery = inp ? inp.value : '';
   state.motherSearch = state.searchQuery;
   renderWorldsGrid();
-  loadExploreCharacters(true, false);
-};
+  await loadExploreCharacters(true, false);
+  if (scrollToResults) {
+    if (inp) inp.blur();
+    const grid = $('exploreCharsGrid');
+    if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+$('worldSearchBtn').onclick = () => executeExploreSearch(true);
 $('dismissErrorBtn').onclick = () => showError('');
 
 async function loadExploreCharacters(reset = true, reshuffle = false) {
@@ -1348,10 +1356,11 @@ async function loadExploreCharacters(reset = true, reshuffle = false) {
     state.motherOffset = 0;
     state.motherItems = [];
   }
+  const hasQuery = Boolean(String(state.motherSearch || '').trim());
   const res = await window.arcforge.queryMothers({
     search: state.motherSearch,
     category: 'All',
-    random: true,
+    random: !hasQuery,
     reshuffle,
     offset: state.motherOffset,
     limit: 36
@@ -1528,6 +1537,7 @@ function buildSwerveMotherCard(m, idx = 0) {
 
   card.innerHTML = `
     <div class="swerve-card-media">
+      <button class="mobile-card-pfp" type="button" data-act="mpfp" aria-label="Change PFP">PFP</button>
       <div class="swerve-card-scrim"></div>
     </div>
     <div class="swerve-card-info">
@@ -1566,6 +1576,13 @@ function buildSwerveMotherCard(m, idx = 0) {
     e.stopPropagation();
     openMotherPfpModal(m, mediaEl);
   };
+  const mpfp = card.querySelector('[data-act="mpfp"]');
+  if (mpfp) {
+    mpfp.onclick = (e) => {
+      e.stopPropagation();
+      openMotherPfpModal(m, mediaEl);
+    };
+  }
   card.querySelector('[data-act="google"]').onclick = (e) => {
     e.stopPropagation();
     window.arcforge.openGoogleImages(`${m.name} ${m.universe}`);
@@ -1647,6 +1664,22 @@ $('worldSearchInput').addEventListener('input', (e) => {
   renderWorldsGrid();
   clearTimeout(exploreSearchTimer);
   exploreSearchTimer = setTimeout(() => loadExploreCharacters(true, false), 140);
+});
+$('worldSearchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    clearTimeout(exploreSearchTimer);
+    executeExploreSearch(true);
+  }
+});
+$('worldSearchInput').addEventListener('search', () => {
+  clearTimeout(exploreSearchTimer);
+  executeExploreSearch(false);
+});
+
+// Prevent iOS pinch-to-zoom gestures inside WKWebView
+['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
 });
 
 let expandDebounceTimer = null;

@@ -1,5 +1,11 @@
 {
   "appId": "com.arcforge.worlds",
   "appName": "Arcforge Worlds",
-  "webDir": "src"
+  "webDir": "src",
+  "ios": {
+    "scrollEnabled": false,
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "preferredContentMode": "mobile"
+  }
 }
