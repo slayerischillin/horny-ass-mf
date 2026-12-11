@@ -411,6 +411,18 @@
           } catch {}
         }
       }
+      if (!url && m.category === 'Music & Celebs') {
+        try {
+          const r = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=3`);
+          if (r.ok) {
+            const j = await r.json();
+            const target = String(q).trim().toLowerCase();
+            const match = (j?.data || []).find((a) => String(a.name || '').trim().toLowerCase() === target);
+            const pic = match?.picture_xl || match?.picture_big || '';
+            if (pic && !pic.includes('artist//')) url = pic;
+          }
+        } catch {}
+      }
       if (!url) {
         try {
           const r = await fetch(

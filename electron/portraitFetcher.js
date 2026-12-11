@@ -55,6 +55,22 @@ async function fetchJikanPortrait(name) {
   }
 }
 
+async function fetchDeezerArtistPortrait(query) {
+  try {
+    const clean = String(query || '').trim();
+    const res = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(clean)}&limit=3`);
+    if (!res.ok) return '';
+    const json = await res.json();
+    const target = clean.toLowerCase();
+    const match = (json?.data || []).find((a) => String(a.name || '').trim().toLowerCase() === target);
+    const pic = match?.picture_xl || match?.picture_big || '';
+    if (pic && !pic.includes('artist//')) return pic;
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 async function fetchWikipediaPortrait(query) {
   const headers = { 'User-Agent': 'ArcforgeWorlds/1.0 (local desktop app)' };
   try {
@@ -140,7 +156,12 @@ async function resolveMotherPortrait(app, mother, customOverrides = {}) {
         url = await fetchWikipediaPortrait(`${q} ${mother.universe}`);
       }
     } else {
-      url = await fetchWikipediaPortrait(q);
+      if (mother.category === 'Music & Celebs') {
+        url = await fetchDeezerArtistPortrait(q);
+      }
+      if (!url) {
+        url = await fetchWikipediaPortrait(q);
+      }
       if (!url && mother.universe) {
         url = await fetchWikipediaPortrait(`${q} ${mother.universe}`);
       }
