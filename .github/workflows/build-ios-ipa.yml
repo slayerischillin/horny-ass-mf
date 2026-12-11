@@ -30,13 +30,17 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
-      - name: Configure Info.plist (ATS & auto-incrementing version)
+      - name: Configure Info.plist (ATS, Local Network & auto-incrementing version)
         run: |
           PLIST="ios/App/App/Info.plist"
           VERSION="1.0.${GITHUB_RUN_NUMBER}"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || \
             /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Arcforge needs local network access to connect to your Ollama AI server over Wi-Fi.'" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Set :NSLocalNetworkUsageDescription 'Arcforge needs local network access to connect to your Ollama AI server over Wi-Fi.'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" "$PLIST" || true
 

@@ -380,28 +380,50 @@
   }
 
   async function streamCompletion(messages, onToken, onThinking, signal) {
-    const base = String(store.settings.endpoint || 'http://127.0.0.1:11434/v1').trim().replace(/\/+$/, '');
+    const base = String(store.settings.endpoint || DEFAULT_PC_LAN_ENDPOINT).trim().replace(/\/+$/, '');
     const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
 
-    const res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers,
-      signal,
-      body: JSON.stringify({
-        model: store.settings.model || 'qwen2.5:7b',
-        messages,
-        temperature: Number(store.settings.temperature) || 0.85,
-        frequency_penalty: 0.55,
-        presence_penalty: 0.45,
-        stream: true
-      })
-    });
+    const payloadBody = {
+      model: store.settings.model || 'qwen2.5:7b',
+      messages,
+      temperature: Number(store.settings.temperature) || 0.85,
+      frequency_penalty: 0.55,
+      presence_penalty: 0.45,
+      stream: true
+    };
+
+    let res;
+    try {
+      res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal,
+        body: JSON.stringify(payloadBody)
+      });
+    } catch (netErr) {
+      throw new Error(
+        `Cannot reach AI server at ${base} (${netErr.message || 'Load failed'}). ` +
+        `Open Settings: pick PC Wi-Fi (10.0.0.9) with OLLAMA_HOST=0.0.0.0:11434 + OLLAMA_ORIGINS=*, or use Groq/OpenRouter with an API key.`
+      );
+    }
+
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       throw new Error(`Model API error (HTTP ${res.status}): ${txt.slice(0, 200) || res.statusText}`);
     }
+
+    // Fallback if server/WebView returns non-streaming JSON or lacks ReadableStream
+    const ctype = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.body || !res.body.getReader || ctype.includes('application/json')) {
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content || data?.message?.content || '';
+      if (!String(content).trim()) throw new Error('The AI model returned an empty response.');
+      if (onToken) onToken(content, content);
+      return content;
+    }
+
     const reader = res.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buf = '';
@@ -636,11 +658,19 @@
       saveStore();
       return { chat, store };
     },
-    expandSituations: async (payload) => ({
-      options: [payload?.situation || 'Continue the scene right where it started.']
-    }),
+    expandSituations: async (payload = {}) => {
+      const seed = String(payload.situation || '').trim() || 'A sudden late-night encounter sparks undeniable tension.';
+      const worldName = WORLDS.find((w) => w.id === payload.worldId)?.name || 'this world';
+      return [
+        { title: 'Direct Continuation', angle: 'Canon Flow', situation: seed, loreHooks: [worldName, 'In-Character'] },
+        { title: 'Private Moment', angle: 'Close Quarters', situation: `${seed} The door shuts behind you, leaving the two of you completely alone with zero interruptions.`, loreHooks: ['Private', '1-on-1'] },
+        { title: 'Playful Challenge', angle: 'Teasing Spark', situation: `${seed} They lean in with a wicked grin and challenge you directly instead of holding back.`, loreHooks: ['Banter', 'Bold'] },
+        { title: 'After Hours', angle: 'Late Night', situation: `${seed} Hours later under dim lights, the atmosphere softens into candid, unfiltered conversation.`, loreHooks: ['Late Night', 'Candid'] },
+        { title: 'Unexpected Twist', angle: 'High Stakes', situation: `${seed} Right as things heat up, an unexpected complication forces the two of you to stick close.`, loreHooks: ['Action', 'Chemistry'] }
+      ];
+    },
     updateChatMeta: async (payload) => {
-      const chat = findChat(payload.chatId);
+      const chat = findChat(payload.id || payload.chatId);
       if (!chat) throw new Error('Story not found.');
       if (payload.textingMode !== undefined) chat.textingMode = Boolean(payload.textingMode);
       if (payload.name !== undefined) chat.name = String(payload.name).trim();
@@ -682,6 +712,8 @@
       } else if (mode === 'send') {
         if (!promptQuery) throw new Error('Message cannot be empty.');
         chat.messages.push({ id: uid('msg'), role: 'user', content: promptQuery, createdAt: Date.now() });
+        chat.updatedAt = Date.now();
+        saveStore();
       } else if (mode === 'continue') {
         promptQuery = 'Continue seamlessly from where it left off.';
       } else if (mode === 'retry') {
@@ -734,7 +766,7 @@
       }
       return { chat, store };
     },
-    enhanceInput: async ({ text }) => ({ text }),
+    enhanceInput: async ({ text }) => String(text || ''),
     editMessage: async ({ chatId, messageId, content }) => {
       const chat = findChat(chatId);
       const msg = chat?.messages.find((m) => m.id === messageId);

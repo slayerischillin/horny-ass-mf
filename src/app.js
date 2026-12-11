@@ -909,7 +909,7 @@ function openCreateDialog(worldId) {
   const chips = $('situationChips');
   chips.replaceChildren();
   const chipList = w?.defaultChips || [
-    'Hinata is my mother, my deadbeat father is Naruto. I return to the Hidden Leaf after disappearing for three years.'
+    'Late-night hangout where an unexpected twist pulls the two of you close together.'
   ];
   for (const cText of chipList) {
     const b = document.createElement('button');
@@ -1600,7 +1600,7 @@ function buildSwerveMotherCard(m, idx = 0) {
       narratorName: m.name,
       narratorAvatar: momAvatar,
       personaId: state.store.activePersonaId,
-      worldRules: `${m.name} from ${m.universe} is the player's mother. Stay completely faithful to ${m.universe} lore and ${m.name}'s personality.`,
+      worldRules: `Stay completely faithful to ${m.universe} lore and ${m.name}'s canon personality.`,
       situation: m.situation
     });
     state.store = res.store;
@@ -1862,6 +1862,23 @@ $('messageInput').addEventListener('keydown', (e) => {
     $('sendBtn').click();
   }
 });
+$('messageInput').addEventListener('focus', () => {
+  setTimeout(() => {
+    if ($('chatMessages')) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+  }, 240);
+});
+if (window.visualViewport) {
+  const syncViewport = () => {
+    if (window.innerWidth > 820) return;
+    const shell = document.querySelector('.app-shell');
+    const bar = document.querySelector('.titlebar');
+    if (!shell || !bar) return;
+    const h = Math.max(260, window.visualViewport.height - bar.getBoundingClientRect().height);
+    shell.style.height = `${h}px`;
+    if ($('chatMessages')) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+  };
+  window.visualViewport.addEventListener('resize', syncViewport);
+}
 $('enhanceBtn').onclick = async () => {
   const chat = getActiveChat();
   const raw = $('messageInput').value.trim();
