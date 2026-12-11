@@ -1604,26 +1604,30 @@ function buildSwerveMotherCard(m, idx = 0) {
 
   const quickPlay = async () => {
     if (state.isGenerating) return;
-    const worldObj = getWorld(m.worldId);
-    let momAvatar = m.avatar || '';
-    if (!momAvatar) {
-      momAvatar = await window.arcforge.resolveMotherPortrait(m.id).catch(() => '');
+    try {
+      const worldObj = getWorld(m.worldId);
+      let momAvatar = m.avatar || '';
+      if (!momAvatar) {
+        momAvatar = await window.arcforge.resolveMotherPortrait(m.id).catch(() => '');
+      }
+      const res = await window.arcforge.createChat({
+        name: m.title,
+        worldId: worldObj ? worldObj.id : 'custom',
+        worldName: worldObj ? worldObj.name : m.universe,
+        worldAvatar: momAvatar,
+        narratorName: m.name,
+        narratorAvatar: momAvatar,
+        personaId: state.store.activePersonaId,
+        worldRules: `Stay completely faithful to ${m.universe} lore and ${m.name}'s canon personality.`,
+        situation: m.situation
+      });
+      state.store = res.store;
+      state.activeChatId = res.chat.id;
+      renderAll();
+      await runGeneration('start', '');
+    } catch (err) {
+      showError(err.message || 'Could not start chat.');
     }
-    const res = await window.arcforge.createChat({
-      name: m.title,
-      worldId: worldObj ? worldObj.id : 'custom',
-      worldName: worldObj ? worldObj.name : m.universe,
-      worldAvatar: momAvatar,
-      narratorName: m.name,
-      narratorAvatar: momAvatar,
-      personaId: state.store.activePersonaId,
-      worldRules: `Stay completely faithful to ${m.universe} lore and ${m.name}'s canon personality.`,
-      situation: m.situation
-    });
-    state.store = res.store;
-    state.activeChatId = res.chat.id;
-    renderAll();
-    await runGeneration('start', '');
   };
 
   card.querySelector('[data-act="custom"]').onclick = (e) => {
@@ -2041,37 +2045,45 @@ $('clearPersonaPfpBtn').onclick = () => {
 $('savePersonaBtn').onclick = async () => {
   const form = readPersonaForm();
   if (!form.name) return alert('Persona name is required.');
-  const res = await window.arcforge.savePersona({
-    id: state.editPersonaId,
-    ...form,
-    avatar: state.draftPersonaPfp
-  });
-  state.store = await window.arcforge.setActivePersona(res.persona.id);
-  const activeChat = getActiveChat();
-  if (activeChat) {
-    const updated = await window.arcforge.updateChatMeta({ id: activeChat.id, personaId: res.persona.id });
-    state.store = updated.store;
-  }
-  if ($('createDialog').open) {
-    const sel = $('createPersonaSelect');
-    sel.replaceChildren();
-    for (const item of state.store.personas) {
-      const opt = document.createElement('option');
-      opt.value = item.id;
-      opt.textContent = item.name;
-      if (item.id === res.persona.id) opt.selected = true;
-      sel.appendChild(opt);
+  try {
+    const res = await window.arcforge.savePersona({
+      id: state.editPersonaId,
+      ...form,
+      avatar: state.draftPersonaPfp
+    });
+    state.store = await window.arcforge.setActivePersona(res.persona.id);
+    const activeChat = getActiveChat();
+    if (activeChat) {
+      const updated = await window.arcforge.updateChatMeta({ id: activeChat.id, personaId: res.persona.id });
+      state.store = updated.store;
     }
+    if ($('createDialog').open) {
+      const sel = $('createPersonaSelect');
+      sel.replaceChildren();
+      for (const item of state.store.personas) {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.name;
+        if (item.id === res.persona.id) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    }
+    $('personaDialog').close();
+    renderAll();
+  } catch (err) {
+    alert(err.message || 'Could not save persona.');
   }
-  $('personaDialog').close();
-  renderAll();
 };
 $('deletePersonaBtn').onclick = async () => {
   if (!state.editPersonaId) return;
   if (confirm('Delete this persona?')) {
-    state.store = await window.arcforge.deletePersona(state.editPersonaId);
-    openPersonaDialog();
-    renderAll();
+    try {
+      state.store = await window.arcforge.deletePersona(state.editPersonaId);
+      openPersonaDialog();
+      renderAll();
+    } catch (err) {
+      alert(err.message || 'Could not delete persona.');
+    }
   }
 };
 
@@ -2115,17 +2127,25 @@ $('openSettingsBtn').onclick = openSettingsDialog;
 $('cancelSettingsBtn').onclick = () => $('settingsDialog').close();
 $('setTemp').oninput = (e) => { $('tempVal').textContent = e.target.value; };
 $('saveSettingsBtn').onclick = async () => {
-  const res = await window.arcforge.saveSettings({
-    endpoint: $('setEndpoint').value.trim(),
-    model: $('setModel').value.trim(),
-    temperature: Number($('setTemp').value),
-    apiKey: $('setApiKey').value.trim(),
-    autoExtractMemory: $('setAutoExtract').checked
-  });
-  state.store = res.store;
-  state.ollama = res.ollama;
-  $('settingsDialog').close();
-  renderAll();
+  const btn = $('saveSettingsBtn');
+  btn.disabled = true;
+  try {
+    const res = await window.arcforge.saveSettings({
+      endpoint: $('setEndpoint').value.trim(),
+      model: $('setModel').value.trim(),
+      temperature: Number($('setTemp').value),
+      apiKey: $('setApiKey').value.trim(),
+      autoExtractMemory: $('setAutoExtract').checked
+    });
+    state.store = res.store;
+    state.ollama = res.ollama;
+    $('settingsDialog').close();
+    renderAll();
+  } catch (err) {
+    alert(err.message || 'Could not save settings.');
+  } finally {
+    btn.disabled = false;
+  }
 };
 
 // Edit message modal
@@ -2242,6 +2262,7 @@ function initLifeSimControls() {
     btn.disabled = true;
     try {
       const res = await window.arcforge.nextDay(chat.id);
+      if (res?.store) state.store = res.store;
       if (res?.chat) {
         renderLifeSimBanner(res.chat);
       }

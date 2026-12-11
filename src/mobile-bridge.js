@@ -281,16 +281,18 @@
   }
 
   function ensureMemoryBank(chat) {
-    if (!chat.memory) {
-      chat.memory = {
-        pinnedFacts: [],
-        semanticFacts: [],
-        relationships: [],
-        episodicSummaries: [],
-        worldState: { location: '', timeOfDay: '', activeThreat: '', arcGoal: '', notes: '' }
-      };
+    if (!chat.memory || typeof chat.memory !== 'object') {
+      chat.memory = {};
     }
-    return chat.memory;
+    const m = chat.memory;
+    if (!Array.isArray(m.pinned)) m.pinned = Array.isArray(m.pinnedFacts) ? m.pinnedFacts : [];
+    if (!Array.isArray(m.semantic)) m.semantic = Array.isArray(m.semanticFacts) ? m.semanticFacts : [];
+    if (!Array.isArray(m.episodic)) m.episodic = Array.isArray(m.episodicSummaries) ? m.episodicSummaries : [];
+    if (!Array.isArray(m.relationships)) m.relationships = [];
+    if (!m.worldState || typeof m.worldState !== 'object') {
+      m.worldState = { location: '', timeline: '', injuries: '', activeQuests: '', canonDivergences: '' };
+    }
+    return m;
   }
 
   function findChat(id) {
@@ -588,7 +590,17 @@
       return store.motherPortraits[motherId] || '';
     },
     openGoogleImages: async (query) => {
-      window.open(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`, '_blank');
+      const url = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(String(query || '').trim())}`;
+      const win = window.open(url, '_blank');
+      if (!win) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
       return true;
     },
     checkOllama: async () => checkOllamaStatus(store.settings.endpoint),
@@ -630,20 +642,37 @@
       saveStore();
       return { store, persona: saved };
     },
-    generatePersonaAi: async () => {
-      throw new Error('Configure a connected LLM endpoint in Settings first.');
+    generatePersonaAi: async (concept) => {
+      const seed = String(concept || '').trim();
+      if (!seed) throw new Error('Enter a character concept first.');
+      const raw = await streamCompletion([
+        {
+          role: 'system',
+          content:
+            'You design super-advanced, deeply detailed RPG player personas. Return STRICT valid JSON only with these exact keys:\n' +
+            '{"name":"","title":"","pronouns":"","age":"Adult","alignment":"","powerTier":"","appearance":"","outfit":"","marks":"","abilities":"","fightingStyle":"","personality":"","speechStyle":"","flaws":"","goals":"","backstory":"","secret":""}'
+        },
+        { role: 'user', content: `Concept: ${seed}` }
+      ]);
+      const cleaned = String(raw || '').replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+      const s = cleaned.indexOf('{');
+      const e = cleaned.lastIndexOf('}');
+      if (s === -1 || e <= s) throw new Error('Could not parse AI persona JSON.');
+      return JSON.parse(cleaned.slice(s, e + 1));
     },
     deletePersona: async (id) => {
       if (store.personas.length <= 1) throw new Error('Cannot delete the last persona.');
       store.personas = store.personas.filter((p) => p.id !== id);
       if (store.activePersonaId === id) store.activePersonaId = store.personas[0].id;
       saveStore();
-      return { store };
+      return store;
     },
     setActivePersona: async (id) => {
-      store.activePersonaId = id;
-      saveStore();
-      return { store };
+      if (store.personas.some((p) => p.id === id)) {
+        store.activePersonaId = id;
+        saveStore();
+      }
+      return store;
     },
     createChat: async (payload) => {
       const activeP = findPersona(payload.personaId || store.activePersonaId);
@@ -687,11 +716,15 @@
       const chat = findChat(payload.id || payload.chatId);
       if (!chat) throw new Error('Story not found.');
       if (payload.textingMode !== undefined) chat.textingMode = Boolean(payload.textingMode);
-      if (payload.name !== undefined) chat.name = String(payload.name).trim();
-      if (payload.narratorName !== undefined) chat.narratorName = String(payload.narratorName).trim();
+      if (payload.name !== undefined) chat.name = String(payload.name).trim() || chat.name;
+      if (payload.narratorName !== undefined) chat.narratorName = String(payload.narratorName).trim() || 'Story Narrator';
+      if (payload.narratorTraits !== undefined) chat.narratorTraits = String(payload.narratorTraits);
+      if (payload.situation !== undefined) chat.situation = String(payload.situation);
+      if (payload.worldRules !== undefined) chat.worldRules = String(payload.worldRules);
       if (payload.worldAvatar !== undefined) chat.worldAvatar = payload.worldAvatar;
       if (payload.narratorAvatar !== undefined) chat.narratorAvatar = payload.narratorAvatar;
       if (payload.personaId !== undefined) chat.personaId = payload.personaId;
+      if (payload.personaSnapshot !== undefined) chat.personaSnapshot = String(payload.personaSnapshot);
       chat.updatedAt = Date.now();
       saveStore();
       return { chat, store };
@@ -702,12 +735,12 @@
       const res = advanceDay(chat);
       chat.updatedAt = Date.now();
       saveStore();
-      return { chat, ...res };
+      return { chat, store, ...res };
     },
     deleteChat: async (id) => {
       store.chats = store.chats.filter((c) => c.id !== id);
       saveStore();
-      return { store };
+      return store;
     },
     generate: async ({ chatId, mode, text }) => {
       const chat = findChat(chatId);
@@ -720,6 +753,8 @@
       if (err) throw new Error(err);
 
       const worldObj = WORLDS.find((w) => w.id === chat.worldId) || null;
+      let retryTargetMsg = null;
+      let appendTargetIndex = -1;
       let promptQuery = String(text || '').trim();
       if (mode === 'start') {
         promptQuery = `Start directly in this situation: "${chat.situation}". Portray ONLY ${chat.narratorName || 'the character'}.`;
@@ -729,16 +764,22 @@
         chat.updatedAt = Date.now();
         saveStore();
       } else if (mode === 'continue') {
+        if (chat.messages.length === 0) throw new Error('Start the story first.');
+        const last = chat.messages[chat.messages.length - 1];
+        if (last?.role === 'assistant') appendTargetIndex = chat.messages.length - 1;
         promptQuery = 'Continue seamlessly from where it left off.';
       } else if (mode === 'retry') {
+        if (chat.messages.length === 0) throw new Error('Nothing to regenerate.');
         const last = chat.messages[chat.messages.length - 1];
-        if (last?.role === 'assistant') chat.messages.pop();
+        if (last?.role === 'assistant') retryTargetMsg = last;
         const prevUser = [...chat.messages].reverse().find((m) => m.role === 'user');
         promptQuery = prevUser ? prevUser.content : `Start in: ${chat.situation}`;
       }
 
+      const origMsgs = chat.messages;
+      const contextMsgs = retryTargetMsg ? origMsgs.slice(0, -1) : origMsgs;
       const sysPrompt = buildSystemPrompt(chat, persona, worldObj);
-      const recent = chat.messages.slice(-16).map((m) => ({ role: m.role, content: m.content }));
+      const recent = contextMsgs.slice(-16).map((m) => ({ role: m.role, content: m.content }));
       const apiMessages = [{ role: 'system', content: sysPrompt }, ...recent];
       if (mode === 'start' || mode === 'continue') apiMessages.push({ role: 'user', content: promptQuery });
 
@@ -753,8 +794,20 @@
           () => emitStream({ type: 'thinking', streamId, chatId }),
           activeAbortController.signal
         );
-        const msg = { id: uid('msg'), role: 'assistant', content: out, variants: [out], activeVariant: 0, createdAt: Date.now() };
-        chat.messages.push(msg);
+        if (mode === 'retry' && retryTargetMsg) {
+          if (!Array.isArray(retryTargetMsg.variants)) retryTargetMsg.variants = [retryTargetMsg.content];
+          retryTargetMsg.variants.push(out);
+          retryTargetMsg.variantIndex = retryTargetMsg.variants.length - 1;
+          retryTargetMsg.content = out;
+        } else if (mode === 'continue' && appendTargetIndex >= 0) {
+          const target = chat.messages[appendTargetIndex];
+          const combined = `${target.content}\n\n${out}`;
+          target.content = combined;
+          if (!Array.isArray(target.variants)) target.variants = [combined];
+          else target.variants[target.variantIndex || 0] = combined;
+        } else {
+          chat.messages.push({ id: uid('msg'), role: 'assistant', content: out, variants: [out], variantIndex: 0, createdAt: Date.now() });
+        }
         chat.updatedAt = Date.now();
         saveStore();
         emitStream({ type: 'done', streamId, chatId });
@@ -773,19 +826,41 @@
     switchVariant: async ({ chatId, messageId, delta }) => {
       const chat = findChat(chatId);
       const msg = chat?.messages.find((m) => m.id === messageId);
-      if (msg && Array.isArray(msg.variants) && msg.variants.length > 0) {
-        msg.activeVariant = (msg.activeVariant + delta + msg.variants.length) % msg.variants.length;
-        msg.content = msg.variants[msg.activeVariant];
+      if (msg && Array.isArray(msg.variants) && msg.variants.length > 1) {
+        const len = msg.variants.length;
+        const next = ((msg.variantIndex || 0) + delta + len) % len;
+        msg.variantIndex = next;
+        msg.content = msg.variants[next];
         saveStore();
       }
       return { chat, store };
     },
-    enhanceInput: async ({ text }) => String(text || ''),
+    enhanceInput: async ({ chatId, text }) => {
+      const rawText = String(text || '').trim();
+      if (!rawText) return '';
+      const chat = findChat(chatId);
+      try {
+        const enhanced = await streamCompletion([
+          {
+            role: 'system',
+            content: 'Rewrite a player roleplay action into vivid, expressive 2-3 sentence prose using *actions* and "dialogue". Keep the exact intent and do NOT control NPCs.'
+          },
+          { role: 'user', content: `Universe: ${chat?.worldName || 'RPG'}\nDraft: ${rawText}` }
+        ]);
+        return String(enhanced || '').trim() || rawText;
+      } catch {
+        return rawText;
+      }
+    },
     editMessage: async ({ chatId, messageId, content }) => {
       const chat = findChat(chatId);
       const msg = chat?.messages.find((m) => m.id === messageId);
       if (msg) {
-        msg.content = String(content || '');
+        const clean = String(content || '').trim();
+        msg.content = clean;
+        if (Array.isArray(msg.variants)) msg.variants[msg.variantIndex || 0] = clean;
+        msg.updatedAt = Date.now();
+        chat.updatedAt = Date.now();
         saveStore();
       }
       return { chat, store };
@@ -795,6 +870,7 @@
       if (chat) {
         const idx = chat.messages.findIndex((m) => m.id === messageId);
         if (idx >= 0) chat.messages = chat.messages.slice(0, idx + 1);
+        chat.updatedAt = Date.now();
         saveStore();
       }
       return { chat, store };
@@ -802,54 +878,131 @@
     addPin: async (chatId, text) => {
       const chat = findChat(chatId);
       if (chat) {
-        ensureMemoryBank(chat).pinnedFacts.push({ id: uid('pin'), text: String(text || '').trim() });
-        saveStore();
+        const clean = String(text || '').trim();
+        if (clean) {
+          ensureMemoryBank(chat).pinned.unshift({ id: uid('pin'), text: clean, createdAt: Date.now() });
+          saveStore();
+        }
       }
-      return { chat };
+      return { store, chat };
     },
     deleteMemoryItem: async (chatId, layer, itemId) => {
       const chat = findChat(chatId);
-      if (chat?.memory?.[layer] && Array.isArray(chat.memory[layer])) {
-        chat.memory[layer] = chat.memory[layer].filter((x) => x.id !== itemId);
-        saveStore();
+      if (chat) {
+        const mb = ensureMemoryBank(chat);
+        if (['pinned', 'episodic', 'semantic', 'relationships'].includes(layer)) {
+          mb[layer] = mb[layer].filter((x) => x.id !== itemId);
+          saveStore();
+        }
       }
-      return { chat };
+      return { store, chat };
     },
     updateWorldState: async (chatId, worldState) => {
       const chat = findChat(chatId);
       if (chat) {
-        ensureMemoryBank(chat).worldState = { ...ensureMemoryBank(chat).worldState, ...worldState };
+        const mb = ensureMemoryBank(chat);
+        mb.worldState = { ...mb.worldState, ...worldState };
         saveStore();
       }
-      return { chat };
+      return { store, chat };
     },
     upsertRelationship: async (chatId, rel) => {
       const chat = findChat(chatId);
       if (chat) {
-        const bank = ensureMemoryBank(chat);
-        const idx = bank.relationships.findIndex((r) => r.id === rel.id || r.name === rel.name);
-        const item = { ...rel, id: rel.id || uid('rel') };
-        if (idx >= 0) bank.relationships[idx] = item;
-        else bank.relationships.push(item);
-        saveStore();
+        const mb = ensureMemoryBank(chat);
+        const charName = String(rel.character || rel.name || '').trim();
+        if (charName) {
+          const existing = mb.relationships.find((r) => String(r.character || '').toLowerCase() === charName.toLowerCase());
+          const trust = Math.max(0, Math.min(100, Number(rel.trust ?? 50)));
+          if (existing) {
+            existing.stance = String(rel.stance || existing.stance || 'Neutral').trim();
+            existing.trust = trust;
+            existing.notes = String(rel.notes || '').trim();
+            existing.updatedAt = Date.now();
+          } else {
+            mb.relationships.push({
+              id: uid('rel'),
+              character: charName,
+              stance: String(rel.stance || 'Neutral').trim(),
+              trust,
+              notes: String(rel.notes || '').trim(),
+              updatedAt: Date.now()
+            });
+          }
+          saveStore();
+        }
       }
-      return { chat };
+      return { store, chat };
     },
     addSemanticFact: async (chatId, fact) => {
       const chat = findChat(chatId);
       if (chat) {
-        ensureMemoryBank(chat).semanticFacts.push({ id: uid('fact'), text: String(fact || '').trim() });
+        ensureMemoryBank(chat).semantic.unshift({
+          id: uid('sem'),
+          category: String(fact?.category || 'Lore').trim(),
+          key: String(fact?.key || 'Fact').trim(),
+          value: String(fact?.value || '').trim(),
+          msgIndex: chat.messages.length,
+          createdAt: Date.now()
+        });
         saveStore();
       }
-      return { chat };
+      return { store, chat };
     },
     searchMemory: async (chatId, query) => {
       const chat = findChat(chatId);
-      const q = String(query || '').toLowerCase();
-      const hits = (chat?.messages || []).filter((m) => m.content.toLowerCase().includes(q));
-      return { hits };
+      const q = String(query || '').trim().toLowerCase();
+      const hits = [];
+      (chat?.messages || []).forEach((m, idx) => {
+        if (!q || String(m.content || '').toLowerCase().includes(q)) {
+          hits.push({ index: idx + 1, role: m.role, content: m.content });
+        }
+      });
+      return { verbatim: hits.slice(-25).reverse() };
     },
-    extractMemoryNow: async (chatId) => ({ chat: findChat(chatId) }),
+    extractMemoryNow: async (chatId) => {
+      const chat = findChat(chatId);
+      if (!chat) throw new Error('Story not found.');
+      const mb = ensureMemoryBank(chat);
+      const slice = chat.messages.slice(-10);
+      if (slice.length > 0) {
+        try {
+          const transcript = slice.map((m, i) => `[${i + 1}] ${m.role}: ${m.content}`).join('\n');
+          const raw = await streamCompletion([
+            {
+              role: 'system',
+              content: 'Extract concrete RPG memory JSON only: {"episodic":[{"title":"","summary":""}],"semantic":[{"category":"Ability|Item|Lore|Promise","key":"","value":""}],"relationships":[{"character":"","stance":"","trust":50,"notes":""}],"worldState":{"location":"","timeline":"","injuries":"","activeQuests":"","canonDivergences":""}}'
+            },
+            { role: 'user', content: transcript }
+          ]);
+          const cleaned = String(raw || '').replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+          const s = cleaned.indexOf('{');
+          const e = cleaned.lastIndexOf('}');
+          if (s >= 0 && e > s) {
+            const parsed = JSON.parse(cleaned.slice(s, e + 1));
+            if (Array.isArray(parsed.episodic)) {
+              for (const ep of parsed.episodic) {
+                if (ep?.title && ep?.summary) mb.episodic.unshift({ id: uid('ep'), title: ep.title, summary: ep.summary, msgIndex: chat.messages.length });
+              }
+            }
+            if (Array.isArray(parsed.semantic)) {
+              for (const sf of parsed.semantic) {
+                if (sf?.key && sf?.value) mb.semantic.unshift({ id: uid('sem'), category: sf.category || 'Lore', key: sf.key, value: sf.value });
+              }
+            }
+            if (parsed.worldState && typeof parsed.worldState === 'object') {
+              for (const k of ['location', 'timeline', 'injuries', 'activeQuests', 'canonDivergences']) {
+                if (typeof parsed.worldState[k] === 'string' && parsed.worldState[k].trim()) {
+                  mb.worldState[k] = parsed.worldState[k].trim();
+                }
+              }
+            }
+            saveStore();
+          }
+        } catch {}
+      }
+      return { ok: true, store, chat };
+    },
     pickAvatarFile: async () => new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
