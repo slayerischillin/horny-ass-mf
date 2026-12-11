@@ -2417,7 +2417,12 @@ $('saveEditMsgBtn').onclick = async () => {
 let streamRaf = null;
 window.arcforge.onStreamEvent((evt) => {
   if (!state.streamDraft || evt.chatId !== state.streamDraft.chatId) return;
-  if (evt.type === 'thinking') {
+  if (evt.type === 'status') {
+    const phase = $('liveStreamPhase');
+    if (phase && evt.statusText) phase.textContent = evt.statusText;
+    const status = $('chatStatus');
+    if (status && evt.statusText) status.textContent = evt.statusText;
+  } else if (evt.type === 'thinking') {
     state.streamDraft.thinking = true;
     const phase = $('liveStreamPhase');
     if (phase) phase.textContent = 'checking memories…';

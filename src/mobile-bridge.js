@@ -8,7 +8,35 @@
   const OTA_CATALOG_URL = 'https://raw.githubusercontent.com/slayerischillin/horny-ass-mf/main/src/mobile-catalog.json';
   const DEFAULT_PC_LAN_ENDPOINT = 'http://10.0.0.9:11434/v1';
   const FREE_CLOUD_ENDPOINT = 'https://text.pollinations.ai/openai';
-  const FREE_CLOUD_MODELS = [{ name: 'openai' }, { name: 'mistral' }, { name: 'llama' }];
+  const OVH_CLOUD_ENDPOINT = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
+  const HORDE_BASE_URL = 'https://aihorde.net/api/v2';
+  const FREE_CLOUD_ROUTES = [
+    { id: 'DeepSeek-V4.1-Flash-1017', provider: 'ovh', url: OVH_CLOUD_ENDPOINT, model: 'DeepSeek-V4.1-Flash-1017' },
+    { id: 'Mistral-Small-3.2-24B-Instruct-2506', provider: 'ovh', url: OVH_CLOUD_ENDPOINT, model: 'Mistral-Small-3.2-24B-Instruct-2506' },
+    { id: 'Meta-Llama-3_3-70B-Instruct', provider: 'ovh', url: OVH_CLOUD_ENDPOINT, model: 'Meta-Llama-3_3-70B-Instruct' },
+    { id: 'Qwen3.8-27B', provider: 'ovh', url: OVH_CLOUD_ENDPOINT, model: 'Qwen3.8-27B' },
+    { id: 'Qwen2.5-VL-72B-Instruct', provider: 'ovh', url: OVH_CLOUD_ENDPOINT, model: 'Qwen2.5-VL-72B-Instruct' },
+    { id: 'laguna-xs-2.1', provider: 'ovh', url: OVH_CLOUD_ENDPOINT, model: 'laguna-xs-2.1' },
+    { id: 'aihorde', provider: 'horde', url: HORDE_BASE_URL, model: 'aihorde' },
+    { id: 'openai', provider: 'pollinations', url: FREE_CLOUD_ENDPOINT, model: 'openai' }
+  ];
+  const FREE_CLOUD_MODELS = [
+    { name: 'auto' },
+    { name: 'aihorde' },
+    { name: 'DeepSeek-V4.1-Flash-1017' },
+    { name: 'Mistral-Small-3.2-24B-Instruct-2506' },
+    { name: 'Meta-Llama-3_3-70B-Instruct' },
+    { name: 'Qwen3.8-27B' },
+    { name: 'openai' }
+  ];
+  let freeRouteCursor = 0;
+  const routeCooldownUntil = new Map();
+  let cachedHordeModels = { ts: 0, models: [] };
+
+  function isFreeCloudEndpoint(endpoint) {
+    const base = String(endpoint || FREE_CLOUD_ENDPOINT).trim().toLowerCase();
+    return base.includes('text.pollinations.ai') || base.includes('kepler.ai.cloud.ovh.net') || base === 'free-cloud';
+  }
 
   let CATALOG = window.__ARCFORGE_CATALOG__ || { worlds: [], characters: [], canonProfiles: {}, universeLore: {} };
   try {
@@ -58,7 +86,7 @@
       version: 2,
       settings: {
         endpoint: isMobileDevice ? FREE_CLOUD_ENDPOINT : 'http://127.0.0.1:11434/v1',
-        model: isMobileDevice ? 'openai' : 'qwen2.5:7b',
+        model: isMobileDevice ? 'auto' : 'qwen2.5:7b',
         temperature: 0.85,
         autoExtractMemory: true,
         showMemoryBadges: true,
@@ -102,10 +130,17 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         const base = createDefaultStore();
+        const mergedSettings = { ...base.settings, ...(parsed.settings || {}) };
+        if (isFreeCloudEndpoint(mergedSettings.endpoint)) {
+          const validFree = new Set(FREE_CLOUD_MODELS.map((m) => m.name));
+          if (!mergedSettings.model || ['openai', 'mistral', 'llama'].includes(mergedSettings.model) || !validFree.has(mergedSettings.model)) {
+            mergedSettings.model = 'auto';
+          }
+        }
         return {
           ...base,
           ...parsed,
-          settings: { ...base.settings, ...(parsed.settings || {}) },
+          settings: mergedSettings,
           motherPortraits: parsed.motherPortraits || {},
           userCustomPortraits: parsed.userCustomPortraits || {},
           tierOverrides: parsed.tierOverrides || {},
@@ -308,7 +343,7 @@
 
   async function checkOllamaStatus(endpoint) {
     const base = String(endpoint || FREE_CLOUD_ENDPOINT).trim().replace(/\/+$/, '');
-    if (base.includes('text.pollinations.ai')) {
+    if (isFreeCloudEndpoint(base)) {
       return { online: true, models: FREE_CLOUD_MODELS, error: null };
     }
     const root = base.replace(/\/v1$/i, '');
@@ -412,51 +447,255 @@
     return parts.filter(Boolean).join('\n\n');
   }
 
-  async function streamCompletion(messages, onToken, onThinking, signal) {
-    const base = String(store.settings.endpoint || FREE_CLOUD_ENDPOINT).trim().replace(/\/+$/, '');
-    const isPollinations = base.includes('text.pollinations.ai');
-    const targetUrl = isPollinations ? FREE_CLOUD_ENDPOINT : `${base}/chat/completions`;
-    const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
+  function normalizeApiMessages(rawMessages, fallbackSituation = 'Continue the scene.') {
+    const sysParts = [];
+    const convo = [];
+    for (const m of rawMessages || []) {
+      const content = String(m?.content || '').trim();
+      if (!content) continue;
+      if (m.role === 'system') {
+        sysParts.push(content);
+      } else {
+        const role = m.role === 'assistant' ? 'assistant' : 'user';
+        const prev = convo[convo.length - 1];
+        if (prev && prev.role === role) {
+          prev.content = `${prev.content}\n\n${content}`;
+        } else {
+          convo.push({ role, content });
+        }
+      }
+    }
+    if (convo.length > 0 && convo[0].role === 'assistant') {
+      convo.unshift({ role: 'user', content: `Scene setup: ${fallbackSituation}` });
+    }
+    const out = [];
+    if (sysParts.length > 0) out.push({ role: 'system', content: sysParts.join('\n\n') });
+    return [...out, ...convo];
+  }
+
+  function cleanModelOutput(text) {
+    return String(text || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^<think>[\s\S]*/i, '')
+      .trim();
+  }
+
+  function buildInstantCanonOpener(chat, persona, worldObj) {
+    const charName = chat.narratorName || chat.name || 'Character';
+    const userName = persona?.name && persona.name !== 'Wanderer' ? persona.name : 'you';
+    const life = ensureLifeState(chat);
+    const isTexting = chat.textingMode !== false;
+    const key = String(charName).trim().toLowerCase();
+    const charEntry = ALL_CHARACTERS.find((c) => String(c.name || '').toLowerCase() === key || String(c.searchName || '').toLowerCase() === key) || null;
+    const sit = String(chat.situation || '').trim().replace(/\.$/, '');
+    const sceneLine = sit || `Settling into ${worldObj?.name || chat.worldName || 'a quiet moment'}`;
+    const hasClothing = /\b(wear|wearing|dressed|bikini|lingerie|shorts|leggings|bodysuit|skirt|dress|pajamas|crop top|outfit)\b/i.test(sceneLine);
+    const outfitTag = hasClothing ? '' : `, dressed in ${life.currentOutfit}`;
+    const isPlayful = /playful|flirt|teas|bold|confident|mischievous|sultry/i.test(`${charEntry?.vibe || ''} ${sit}`);
+
+    if (isTexting) {
+      const hook = isPlayful
+        ? `Hey ${userName}. Tell me you're not actually busy tonight, because I'm wide awake.`
+        : `Hey ${userName}. Glad you finally reached out — what's on your mind right now?`;
+      return `*${sceneLine}${outfitTag}.*\n\n${hook}`;
+    }
+    return `*${sceneLine}${outfitTag}.* ${charName} glances over at ${userName}, holding the moment. "Well? Don't just stand there — start talking."`;
+  }
+
+  function parseRetryWaitMs(status, bodyText, provider) {
+    const m = String(bodyText || '').match(/retry\s+after\s+(\d+)\s*s/i);
+    if (m) return (parseInt(m[1], 10) + 1) * 1000;
+    if (provider === 'pollinations' && status === 402) return 46000;
+    if (provider === 'ovh' && status === 429) return 60000;
+    if (status === 429) return 15000;
+    return 12000;
+  }
+
+  async function sleepWithAbort(ms, signal) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(t);
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  function buildFreeCloudOrder(preferredModel) {
+    const ovhRoutes = FREE_CLOUD_ROUTES.filter((r) => r.provider === 'ovh');
+    const otherRoutes = FREE_CLOUD_ROUTES.filter((r) => r.provider !== 'ovh');
+    const n = ovhRoutes.length;
+    const startIdx = freeRouteCursor % n;
+    freeRouteCursor = (freeRouteCursor + 1) % n;
+    const orderedOvh = [];
+    for (let i = 0; i < n; i += 1) {
+      orderedOvh.push(ovhRoutes[(startIdx + i) % n]);
+    }
+    const ordered = [...orderedOvh, ...otherRoutes];
+    if (preferredModel && preferredModel !== 'auto') {
+      const matchIdx = ordered.findIndex((r) => r.id === preferredModel);
+      if (matchIdx > 0) {
+        const [picked] = ordered.splice(matchIdx, 1);
+        ordered.unshift(picked);
+      }
+    }
+    return ordered;
+  }
+
+  function formatChatMlForHorde(normalizedMsgs) {
+    const sys = normalizedMsgs.find((m) => m.role === 'system')?.content || '';
+    const trimmedSys = sys.length > 2200 ? sys.slice(0, 2200) : sys;
+    const turns = normalizedMsgs.filter((m) => m.role !== 'system').slice(-10);
+    let body = trimmedSys ? `<|im_start|>system\n${trimmedSys}<|im_end|>\n` : '';
+    const kept = [];
+    let totalLen = body.length;
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      const block = `<|im_start|>${turns[i].role}\n${turns[i].content}<|im_end|>\n`;
+      if (kept.length > 0 && totalLen + block.length > 5200) break;
+      kept.unshift(block);
+      totalLen += block.length;
+    }
+    return `${body}${kept.join('')}<|im_start|>assistant\n`;
+  }
+
+  async function getTopHordeModels(signal) {
+    const now = Date.now();
+    if (cachedHordeModels.models.length > 0 && now - cachedHordeModels.ts < 30000) {
+      return cachedHordeModels.models;
+    }
+    try {
+      const res = await fetch(`${HORDE_BASE_URL}/status/models?type=text`, { signal });
+      if (res.ok) {
+        const list = await res.json();
+        const tinyRx = /(270m|1\.7b|0\.5b|e2b|nano)/i;
+        const goodRpRx = /(heretic|skyfall|cydonia|qwen|llama|mistral|hermes|deepseek|gemma|wayfarer|mythomax|apertus)/i;
+        const candidates = (Array.isArray(list) ? list : [])
+          .filter((m) => Number(m?.count || 0) >= 1 && !tinyRx.test(String(m?.name || '')))
+          .sort((a, b) => {
+            const aEta = Number(a?.eta ?? 999);
+            const bEta = Number(b?.eta ?? 999);
+            const aFast = aEta <= 15 ? 1 : 0;
+            const bFast = bEta <= 15 ? 1 : 0;
+            if (aFast !== bFast) return bFast - aFast;
+            const aPref = goodRpRx.test(a.name) ? 1 : 0;
+            const bPref = goodRpRx.test(b.name) ? 1 : 0;
+            if (aPref !== bPref) return bPref - aPref;
+            if (aEta !== bEta) return aEta - bEta;
+            return Number(b?.performance || 0) - Number(a?.performance || 0);
+          })
+          .slice(0, 8)
+          .map((m) => String(m.name || '').trim())
+          .filter(Boolean);
+        if (candidates.length > 0) {
+          cachedHordeModels = { ts: now, models: candidates };
+          return candidates;
+        }
+      }
+    } catch {}
+    return [];
+  }
+
+  async function invokeHordeRoute(normalizedMsgs, temperature, signal, onToken, onStatus) {
+    if (onStatus) onStatus('Connecting to uncensored cloud RP…');
+    const models = await getTopHordeModels(signal);
+    const prompt = formatChatMlForHorde(normalizedMsgs);
+    const body = {
+      prompt,
+      params: {
+        max_length: 280,
+        max_context_length: 2048,
+        temperature: Math.min(1.2, Math.max(0.4, temperature)),
+        top_p: 0.92,
+        rep_pen: 1.12,
+        stop_sequence: ['<|im_end|>', '<|im_start|>', '<|eot_id|>', '</s>']
+      }
+    };
+    if (models.length > 0) body.models = models;
+
+    const sub = await fetch(`${HORDE_BASE_URL}/generate/text/async`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: '0000000000',
+        'Client-Agent': 'ArcforgeWorlds:1.0:anon'
+      },
+      signal,
+      body: JSON.stringify(body)
+    });
+    if (!sub.ok) {
+      const txt = await sub.text().catch(() => '');
+      const err = new Error(`Horde HTTP ${sub.status}: ${txt.slice(0, 180) || sub.statusText}`);
+      err.status = sub.status;
+      err.bodyText = txt;
+      throw err;
+    }
+    const sj = await sub.json();
+    if (!sj?.id) throw new Error('Horde did not return a job ID');
+
+    const deadline = Date.now() + 35000;
+    while (Date.now() < deadline) {
+      await sleepWithAbort(1000, signal);
+      const stRes = await fetch(`${HORDE_BASE_URL}/generate/text/status/${sj.id}`, { signal });
+      if (!stRes.ok) continue;
+      const st = await stRes.json();
+      if (st.done) {
+        const rawText = st.generations?.[0]?.text || '';
+        const clean = cleanModelOutput(rawText).replace(/(<\|im_end\|>|<\|im_start\|>|<\|eot_id\|>|<\/s>)/gi, '').trim();
+        if (!clean) throw new Error('Horde returned an empty response');
+        if (onToken) onToken(clean, clean);
+        return clean;
+      }
+      if (st.faulted) throw new Error('Horde worker faulted');
+      if (onStatus) {
+        onStatus(st.queue_position > 0 ? `Waiting in RP queue (#${st.queue_position})…` : `Typing reply (${st.wait_time || 3}s)…`);
+      }
+    }
+    throw new Error('Horde response timed out');
+  }
+
+  async function invokeSingleRoute(route, normalizedMsgs, temperature, apiKey, signal, onToken, onThinking) {
     const headers = { 'Content-Type': 'application/json' };
-    if (!isPollinations && apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+    if (route.headers) Object.assign(headers, route.headers);
+    if (route.auth && apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
 
     const payloadBody = {
-      model: isPollinations ? (['openai', 'mistral', 'llama'].includes(store.settings.model) ? store.settings.model : 'openai') : (store.settings.model || 'qwen2.5:7b'),
-      messages,
-      temperature: Number(store.settings.temperature) || 0.85,
-      stream: !isPollinations
+      model: route.model,
+      messages: normalizedMsgs,
+      temperature,
+      stream: Boolean(route.stream)
     };
-    if (!isPollinations) {
+    if (route.maxTokens) payloadBody.max_tokens = route.maxTokens;
+    if (route.penalties) {
       payloadBody.frequency_penalty = 0.55;
       payloadBody.presence_penalty = 0.45;
     }
 
-    let res;
-    try {
-      res = await fetch(targetUrl, {
-        method: 'POST',
-        headers,
-        signal,
-        body: JSON.stringify(payloadBody)
-      });
-    } catch (netErr) {
-      throw new Error(
-        `Cannot reach AI server at ${targetUrl} (${netErr.message || 'Load failed'}). ` +
-        `Open Settings and tap "Free Cloud (Zero Setup)" so texting works immediately.`
-      );
-    }
+    const res = await fetch(route.url, {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify(payloadBody)
+    });
 
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
-      throw new Error(`Model API error (HTTP ${res.status}): ${txt.slice(0, 200) || res.statusText}`);
+      const err = new Error(`HTTP ${res.status}: ${txt.slice(0, 220) || res.statusText}`);
+      err.status = res.status;
+      err.bodyText = txt;
+      throw err;
     }
 
-    // Fallback if server/WebView returns non-streaming JSON or lacks ReadableStream
     const ctype = (res.headers.get('content-type') || '').toLowerCase();
-    if (!res.body || !res.body.getReader || ctype.includes('application/json')) {
+    if (!route.stream || !res.body || !res.body.getReader || ctype.includes('application/json')) {
       const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content || data?.message?.content || '';
-      if (!String(content).trim()) throw new Error('The AI model returned an empty response.');
+      const rawContent = data?.choices?.[0]?.message?.content || data?.message?.content || '';
+      const content = cleanModelOutput(rawContent);
+      if (!content) throw new Error('Empty model response');
       if (onToken) onToken(content, content);
       return content;
     }
@@ -484,13 +723,111 @@
           const delta = choice?.delta?.content ?? choice?.message?.content ?? '';
           if (delta) {
             full += delta;
-            if (onToken) onToken(delta, full);
+            if (onToken) onToken(delta, cleanModelOutput(full));
           }
         } catch {}
       }
     }
-    if (!full.trim()) throw new Error('The AI model returned an empty response.');
-    return full;
+    const cleanFull = cleanModelOutput(full);
+    if (!cleanFull) throw new Error('Empty model response');
+    return cleanFull;
+  }
+
+  async function streamCompletion(messages, onToken, onThinking, signal, onStatus, fallbackSituation = '') {
+    const base = String(store.settings.endpoint || FREE_CLOUD_ENDPOINT).trim().replace(/\/+$/, '');
+    const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
+    const temp = Number(store.settings.temperature) || 0.85;
+    const normalizedMsgs = normalizeApiMessages(messages, fallbackSituation);
+
+    if (isFreeCloudEndpoint(base) && !apiKey.trim()) {
+      const pref = String(store.settings.model || 'auto').trim();
+      const routes = buildFreeCloudOrder(pref);
+      let lastErr = null;
+
+      for (let pass = 0; pass < 2; pass += 1) {
+        const now = Date.now();
+        let attempted = 0;
+        let soonestWaitMs = Infinity;
+
+        for (const r of routes) {
+          const cd = routeCooldownUntil.get(r.provider === 'ovh' ? 'ovh_group' : r.id) || 0;
+          if (cd > now) {
+            soonestWaitMs = Math.min(soonestWaitMs, cd - now);
+            continue;
+          }
+          attempted += 1;
+          try {
+            if (r.provider === 'horde') {
+              return await invokeHordeRoute(normalizedMsgs, temp, signal, onToken, onStatus);
+            }
+            if (onStatus && attempted > 1) onStatus(`Switching to ${r.model}…`);
+            return await invokeSingleRoute(
+              { url: r.url, model: r.model, stream: false, maxTokens: 700 },
+              normalizedMsgs,
+              temp,
+              '',
+              signal,
+              onToken,
+              onThinking
+            );
+          } catch (err) {
+            if (err?.name === 'AbortError') throw err;
+            lastErr = err;
+            const st = Number(err?.status || 0);
+            if (st === 402 || st === 429 || st === 503 || st >= 500 || !st) {
+              const waitMs = parseRetryWaitMs(st, err?.bodyText, r.provider);
+              const cdKey = r.provider === 'ovh' ? 'ovh_group' : r.id;
+              routeCooldownUntil.set(cdKey, Date.now() + waitMs);
+              soonestWaitMs = Math.min(soonestWaitMs, waitMs);
+            }
+          }
+        }
+
+        if (pass === 0 && soonestWaitMs <= 20000) {
+          let left = Math.max(1, Math.ceil(soonestWaitMs / 1000));
+          while (left > 0) {
+            if (onStatus) onStatus(`Free cloud busy, retrying in ${left}s…`);
+            await sleepWithAbort(1000, signal);
+            left -= 1;
+          }
+          continue;
+        }
+        break;
+      }
+
+      throw new Error(
+        `Free cloud is temporarily rate-limited (${lastErr?.message || 'busy'}). ` +
+        `Wait ~15 seconds and tap Send or Regenerate, or add a free Groq/OpenRouter key in Settings for instant replies.`
+      );
+    }
+
+    const targetUrl = isFreeCloudEndpoint(base) ? FREE_CLOUD_ENDPOINT : `${base}/chat/completions`;
+    try {
+      return await invokeSingleRoute(
+        {
+          url: targetUrl,
+          model: store.settings.model || 'qwen2.5:7b',
+          auth: true,
+          stream: !isFreeCloudEndpoint(base),
+          penalties: !isFreeCloudEndpoint(base)
+        },
+        normalizedMsgs,
+        temp,
+        apiKey,
+        signal,
+        onToken,
+        onThinking
+      );
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      if (err?.status) {
+        throw new Error(`Model API error (HTTP ${err.status}): ${String(err.message).replace(/^HTTP \d+:\s*/, '').slice(0, 180)}`);
+      }
+      throw new Error(
+        `Cannot reach AI server at ${targetUrl} (${err?.message || 'Load failed'}). ` +
+        `Open Settings and tap "Free Cloud (Zero Setup)" or verify your PC endpoint.`
+      );
+    }
   }
 
   window.arcforge = {
@@ -521,7 +858,7 @@
           ollama = lanCheck;
         } else {
           store.settings.endpoint = FREE_CLOUD_ENDPOINT;
-          store.settings.model = 'openai';
+          store.settings.model = 'auto';
           saveStore();
           ollama = { online: true, models: FREE_CLOUD_MODELS, error: null };
         }
@@ -753,6 +1090,10 @@
     saveSettings: async (payload = {}) => {
       if (payload.endpoint !== undefined) store.settings.endpoint = String(payload.endpoint).trim() || 'http://127.0.0.1:11434/v1';
       if (payload.model !== undefined) store.settings.model = String(payload.model).trim() || 'qwen2.5:7b';
+      if (isFreeCloudEndpoint(store.settings.endpoint)) {
+        const validFree = new Set(FREE_CLOUD_MODELS.map((m) => m.name));
+        if (!validFree.has(store.settings.model)) store.settings.model = 'auto';
+      }
       if (payload.temperature !== undefined) store.settings.temperature = Number(payload.temperature) || 0.85;
       if (payload.autoExtractMemory !== undefined) store.settings.autoExtractMemory = Boolean(payload.autoExtractMemory);
       if (payload.showMemoryBadges !== undefined) store.settings.showMemoryBadges = Boolean(payload.showMemoryBadges);
@@ -936,12 +1277,22 @@
       emitStream({ type: 'start', streamId, chatId, mode, verbatimCount: 0 });
 
       try {
-        const out = await streamCompletion(
-          apiMessages,
-          (delta, full) => emitStream({ type: 'token', streamId, chatId, delta, full }),
-          () => emitStream({ type: 'thinking', streamId, chatId }),
-          activeAbortController.signal
-        );
+        const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
+        const usingFreeCloud = isFreeCloudEndpoint(store.settings.endpoint) && !apiKey.trim();
+        let out = '';
+        if (mode === 'start' && usingFreeCloud) {
+          out = buildInstantCanonOpener(chat, persona, worldObj);
+          emitStream({ type: 'token', streamId, chatId, delta: out, full: out });
+        } else {
+          out = await streamCompletion(
+            apiMessages,
+            (delta, full) => emitStream({ type: 'token', streamId, chatId, delta, full }),
+            () => emitStream({ type: 'thinking', streamId, chatId }),
+            activeAbortController.signal,
+            (statusText) => emitStream({ type: 'status', streamId, chatId, statusText }),
+            chat.situation || 'Begin the scene.'
+          );
+        }
         if (mode === 'retry' && retryTargetMsg) {
           if (!Array.isArray(retryTargetMsg.variants)) retryTargetMsg.variants = [retryTargetMsg.content];
           retryTargetMsg.variants.push(out);
