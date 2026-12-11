@@ -10,6 +10,9 @@
   <title>Arcforge</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="styles.css" />
+  <style>
+    .app-splash { position: fixed; inset: 0; z-index: 9999; background: #0a0a0d; display: flex; align-items: center; justify-content: center; }
+  </style>
 </head>
 <body>
   <div class="app-splash" id="appSplashScreen" aria-live="polite">
@@ -548,8 +551,8 @@
 
   <!-- MOTHER PFP MODAL -->
   <dialog id="motherPfpDialog">
-    <h2 id="motherPfpTitle">Set Character PFP</h2>
-    <p class="muted">Upload an image from your PC, or open Web Search, copy any image link, and paste it below.</p>
+    <h2 id="motherPfpTitle">Pick Character PFP</h2>
+    <p class="muted">Tap any portrait below, upload from Photos, or search Google Images and paste a link.</p>
     <div class="pfp-picker-box" style="margin-top:12px;">
       <div class="avatar lg round" id="motherPfpPreview">M</div>
       <div style="display:flex;flex-direction:column;gap:8px;flex:1;">
@@ -565,10 +568,12 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn primary" type="button" id="motherOpenGoogleBtn">Search Google Images</button>
-          <button class="btn" type="button" id="motherUploadPfpBtn">Upload File</button>
+          <button class="btn" type="button" id="motherUploadPfpBtn">Upload Photo</button>
         </div>
       </div>
     </div>
+    <label class="field-label">Pick From Portraits (<span id="motherPfpGalleryStatus">Loading options…</span>)</label>
+    <div class="pfp-options-grid" id="motherPfpOptionsGrid"></div>
     <label class="field-label">Or Paste Image URL</label>
     <input class="input" id="motherPfpUrlInput" placeholder="https://..." />
     <div class="modal-actions">

@@ -1492,9 +1492,96 @@ function canUseAdultSearchStyle(m) {
   return !MINOR_SAFEGUARD_RE.test(hay);
 }
 
+async function fetchPortraitGalleryOptions(m) {
+  const q = String(m?.searchName || m?.name || '').trim();
+  if (!q) return [];
+  const urls = [];
+  const pushUrl = (u) => {
+    if (u && typeof u === 'string' && !urls.includes(u)) urls.push(u);
+  };
+  if (m?.avatar) pushUrl(m.avatar);
+
+  const tasks = [];
+  if (m?.category === 'Anime') {
+    tasks.push(
+      fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: 'query($s:String){Page(perPage:6){characters(search:$s){image{large}}}}',
+          variables: { s: q }
+        })
+      }).then((r) => r.ok ? r.json() : null).then((j) => {
+        for (const c of (j?.data?.Page?.characters || [])) {
+          const img = c?.image?.large;
+          if (img && !img.includes('default.jpg')) pushUrl(img);
+        }
+      }).catch(() => {})
+    );
+    tasks.push(
+      fetch(`https://api.jikan.moe/v4/characters?q=${encodeURIComponent(q)}&limit=6`)
+        .then((r) => r.ok ? r.json() : null)
+        .then((j) => {
+          for (const c of (j?.data || [])) {
+            const img = c?.images?.jpg?.image_url || c?.images?.webp?.image_url;
+            if (img && !img.includes('questionmark')) pushUrl(img);
+          }
+        }).catch(() => {})
+    );
+  }
+  if (m?.category === 'Music & Celebs') {
+    tasks.push(
+      fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=4`)
+        .then((r) => r.ok ? r.json() : null)
+        .then((j) => {
+          for (const a of (j?.data || [])) {
+            const pic = a?.picture_xl || a?.picture_big;
+            if (pic && !pic.includes('artist//')) pushUrl(pic);
+          }
+        }).catch(() => {})
+    );
+  }
+  tasks.push(
+    fetch(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=500&origin=*&format=json`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((j) => {
+        const pages = Object.values(j?.query?.pages || {});
+        for (const p of pages) {
+          const info = p?.imageinfo?.[0];
+          if (info?.thumburl && (!info.mime || info.mime.startsWith('image/'))) pushUrl(info.thumburl);
+        }
+      }).catch(() => {})
+  );
+
+  await Promise.race([Promise.allSettled(tasks), new Promise((r) => setTimeout(r, 3500))]);
+  return urls.slice(0, 9);
+}
+
+async function applyPickedMotherPortrait(m, crestEl, imageUrl) {
+  let url = imageUrl;
+  if (!m.isCustomChat) {
+    url = await window.arcforge.setMotherPortrait({ motherId: m.id, mode: 'url', imageUrl }) || imageUrl;
+  }
+  if (!url) return;
+  m.avatar = url;
+  const initials = m.name.split(' ').slice(0, 2).map((s) => s[0] || '').join('').toUpperCase();
+  renderAvatar($('motherPfpPreview'), url, initials);
+  if (crestEl) setMediaPortrait(crestEl, url, initials, m.accent);
+  document.querySelectorAll(`.swerve-card[data-mother-id="${m.id}"] .swerve-card-media`).forEach((el) => {
+    setMediaPortrait(el, url, initials, m.accent);
+  });
+  const activeChat = getActiveChat();
+  if (activeChat && (m.isCustomChat || (activeChat.narratorName || '').toLowerCase() === (m.name || '').toLowerCase())) {
+    const upd = await window.arcforge.updateChatMeta({ id: activeChat.id, narratorAvatar: url, worldAvatar: url });
+    if (upd?.store) state.store = upd.store;
+    renderAll();
+  }
+  $('motherPfpDialog').close();
+}
+
 function openMotherPfpModal(m, crestEl) {
   currentPfpMother = { m, crestEl };
-  $('motherPfpTitle').textContent = `PFP for ${m.name}`;
+  $('motherPfpTitle').textContent = `Pick PFP for ${m.name}`;
   $('motherPfpUrlInput').value = '';
   const styleWrap = $('motherGoogleStyleWrap');
   const styleSel = $('motherGoogleStyleSelect');
@@ -1504,6 +1591,44 @@ function openMotherPfpModal(m, crestEl) {
     if (!allowed) styleSel.value = '';
   }
   renderAvatar($('motherPfpPreview'), m.avatar || '', m.name.slice(0, 2));
+
+  const grid = $('motherPfpOptionsGrid');
+  const statusEl = $('motherPfpGalleryStatus');
+  if (grid && statusEl) {
+    grid.replaceChildren();
+    statusEl.textContent = 'Finding portraits…';
+    fetchPortraitGalleryOptions(m).then((urls) => {
+      if (!currentPfpMother || currentPfpMother.m.id !== m.id) return;
+      grid.replaceChildren();
+      if (urls.length === 0) {
+        statusEl.textContent = 'Use Search Google or Upload Photo below';
+        return;
+      }
+      statusEl.textContent = `Tap any portrait (${urls.length} found)`;
+      for (const u of urls) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pfp-option-btn' + (u === m.avatar ? ' selected' : '');
+        const img = document.createElement('img');
+        img.src = u;
+        img.alt = m.name;
+        img.onerror = () => btn.remove();
+        btn.appendChild(img);
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            await applyPickedMotherPortrait(m, crestEl, u);
+          } catch (err) {
+            alert(err.message || 'Could not apply portrait.');
+          } finally {
+            btn.disabled = false;
+          }
+        };
+        grid.appendChild(btn);
+      }
+    });
+  }
+
   $('motherPfpDialog').showModal();
 }
 
@@ -1518,13 +1643,11 @@ $('motherOpenGoogleBtn').onclick = () => {
 $('motherUploadPfpBtn').onclick = async () => {
   if (!currentPfpMother) return;
   const { m, crestEl } = currentPfpMother;
-  const url = await window.arcforge.setMotherPortrait({ motherId: m.id, mode: 'pickFile' });
+  const url = m.isCustomChat
+    ? await window.arcforge.pickAvatarFile('narrator')
+    : await window.arcforge.setMotherPortrait({ motherId: m.id, mode: 'pickFile' });
   if (url) {
-    m.avatar = url;
-    const initials = m.name.split(' ').slice(0, 2).map((s) => s[0] || '').join('').toUpperCase();
-    renderAvatar($('motherPfpPreview'), url, initials);
-    if (crestEl) setMediaPortrait(crestEl, url, initials, m.accent);
-    $('motherPfpDialog').close();
+    await applyPickedMotherPortrait(m, crestEl, url);
   }
 };
 
@@ -1539,14 +1662,7 @@ $('saveMotherPfpUrlBtn').onclick = async () => {
   $('saveMotherPfpUrlBtn').disabled = true;
   $('saveMotherPfpUrlBtn').textContent = 'Saving…';
   try {
-    const url = await window.arcforge.setMotherPortrait({ motherId: m.id, mode: 'url', imageUrl });
-    if (url) {
-      m.avatar = url;
-      const initials = m.name.split(' ').slice(0, 2).map((s) => s[0] || '').join('').toUpperCase();
-      renderAvatar($('motherPfpPreview'), url, initials);
-      if (crestEl) setMediaPortrait(crestEl, url, initials, m.accent);
-      $('motherPfpDialog').close();
-    }
+    await applyPickedMotherPortrait(m, crestEl, imageUrl);
   } catch (err) {
     alert(err.message || 'Could not load image from that URL.');
   } finally {
@@ -2394,6 +2510,31 @@ function initMobileNav() {
       state.activeChatId = null;
       state.viewMode = 'explore';
       renderAll();
+    });
+  }
+
+  const chatAv = document.getElementById('chatWorldAvatar');
+  if (chatAv) {
+    chatAv.style.cursor = 'pointer';
+    chatAv.title = 'Tap to pick character PFP';
+    chatAv.addEventListener('click', async () => {
+      const chat = getActiveChat();
+      if (!chat) return;
+      const charName = chat.narratorName || chat.name || 'Character';
+      let match = state.motherItems.find((x) => (x.name || '').toLowerCase() === charName.toLowerCase());
+      if (!match) {
+        const res = await window.arcforge.queryMothers({ search: charName, limit: 12 }).catch(() => null);
+        match = (res?.items || []).find((x) => (x.name || '').toLowerCase() === charName.toLowerCase());
+      }
+      const target = match || {
+        id: chat.id,
+        name: charName,
+        universe: chat.worldName || '',
+        category: 'All',
+        avatar: chat.narratorAvatar || chat.worldAvatar || '',
+        isCustomChat: true
+      };
+      openMotherPfpModal(target, null);
     });
   }
 

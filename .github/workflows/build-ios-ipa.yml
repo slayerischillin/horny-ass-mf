@@ -43,6 +43,11 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :NSLocalNetworkUsageDescription 'Arcforge needs local network access to connect to your Ollama AI server over Wi-Fi.'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" "$PLIST" || true
+          SB="ios/App/App/Base.lproj/LaunchScreen.storyboard"
+          if [ -f "$SB" ]; then
+            sed -i '' 's/red="1" green="1" blue="1"/red="0.039" green="0.039" blue="0.051"/g' "$SB" || true
+            sed -i '' 's/systemBackgroundColor/darkTextColor/g' "$SB" || true
+          fi
 
       - name: Archive unsigned iOS app
         run: |
