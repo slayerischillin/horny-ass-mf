@@ -7,6 +7,8 @@
   const OTA_CATALOG_KEY = 'arcforge_ota_catalog_v1';
   const OTA_CATALOG_URL = 'https://raw.githubusercontent.com/slayerischillin/horny-ass-mf/main/src/mobile-catalog.json';
   const DEFAULT_PC_LAN_ENDPOINT = 'http://10.0.0.9:11434/v1';
+  const FREE_CLOUD_ENDPOINT = 'https://text.pollinations.ai/openai';
+  const FREE_CLOUD_MODELS = [{ name: 'openai' }, { name: 'mistral' }, { name: 'llama' }];
 
   let CATALOG = window.__ARCFORGE_CATALOG__ || { worlds: [], characters: [], canonProfiles: {}, universeLore: {} };
   try {
@@ -55,8 +57,8 @@
     return {
       version: 2,
       settings: {
-        endpoint: isMobileDevice ? DEFAULT_PC_LAN_ENDPOINT : 'http://127.0.0.1:11434/v1',
-        model: 'qwen2.5:7b',
+        endpoint: isMobileDevice ? FREE_CLOUD_ENDPOINT : 'http://127.0.0.1:11434/v1',
+        model: isMobileDevice ? 'openai' : 'qwen2.5:7b',
         temperature: 0.85,
         autoExtractMemory: true,
         showMemoryBadges: true,
@@ -299,7 +301,10 @@
   }
 
   async function checkOllamaStatus(endpoint) {
-    const base = String(endpoint || 'http://127.0.0.1:11434/v1').trim().replace(/\/+$/, '');
+    const base = String(endpoint || FREE_CLOUD_ENDPOINT).trim().replace(/\/+$/, '');
+    if (base.includes('text.pollinations.ai')) {
+      return { online: true, models: FREE_CLOUD_MODELS, error: null };
+    }
     const root = base.replace(/\/v1$/i, '');
     const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
     try {
@@ -380,23 +385,27 @@
   }
 
   async function streamCompletion(messages, onToken, onThinking, signal) {
-    const base = String(store.settings.endpoint || DEFAULT_PC_LAN_ENDPOINT).trim().replace(/\/+$/, '');
+    const base = String(store.settings.endpoint || FREE_CLOUD_ENDPOINT).trim().replace(/\/+$/, '');
+    const isPollinations = base.includes('text.pollinations.ai');
+    const targetUrl = isPollinations ? FREE_CLOUD_ENDPOINT : `${base}/chat/completions`;
     const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
     const headers = { 'Content-Type': 'application/json' };
-    if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+    if (!isPollinations && apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
 
     const payloadBody = {
-      model: store.settings.model || 'qwen2.5:7b',
+      model: isPollinations ? (['openai', 'mistral', 'llama'].includes(store.settings.model) ? store.settings.model : 'openai') : (store.settings.model || 'qwen2.5:7b'),
       messages,
       temperature: Number(store.settings.temperature) || 0.85,
-      frequency_penalty: 0.55,
-      presence_penalty: 0.45,
-      stream: true
+      stream: !isPollinations
     };
+    if (!isPollinations) {
+      payloadBody.frequency_penalty = 0.55;
+      payloadBody.presence_penalty = 0.45;
+    }
 
     let res;
     try {
-      res = await fetch(`${base}/chat/completions`, {
+      res = await fetch(targetUrl, {
         method: 'POST',
         headers,
         signal,
@@ -404,8 +413,8 @@
       });
     } catch (netErr) {
       throw new Error(
-        `Cannot reach AI server at ${base} (${netErr.message || 'Load failed'}). ` +
-        `Open Settings: pick PC Wi-Fi (10.0.0.9) with OLLAMA_HOST=0.0.0.0:11434 + OLLAMA_ORIGINS=*, or use Groq/OpenRouter with an API key.`
+        `Cannot reach AI server at ${targetUrl} (${netErr.message || 'Load failed'}). ` +
+        `Open Settings and tap "Free Cloud (Zero Setup)" so texting works immediately.`
       );
     }
 
@@ -467,12 +476,17 @@
       });
       const isMobileDevice = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
       let ollama = await checkOllamaStatus(store.settings.endpoint);
-      if (!ollama.online && isMobileDevice && store.settings.endpoint === 'http://127.0.0.1:11434/v1') {
+      if (!ollama.online && isMobileDevice) {
         const lanCheck = await checkOllamaStatus(DEFAULT_PC_LAN_ENDPOINT);
         if (lanCheck.online) {
           store.settings.endpoint = DEFAULT_PC_LAN_ENDPOINT;
           saveStore();
           ollama = lanCheck;
+        } else {
+          store.settings.endpoint = FREE_CLOUD_ENDPOINT;
+          store.settings.model = 'openai';
+          saveStore();
+          ollama = { online: true, models: FREE_CLOUD_MODELS, error: null };
         }
       }
       return { store, worlds: WORLDS, mothersCount: ALL_CHARACTERS.length, ollama };

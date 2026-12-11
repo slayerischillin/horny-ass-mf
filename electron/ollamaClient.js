@@ -9,6 +9,13 @@ function getOllamaRoot(endpoint) {
 
 async function checkOllamaStatus(endpoint, apiKey = '') {
   const base = normalizeBaseUrl(endpoint);
+  if (base.includes('text.pollinations.ai')) {
+    return {
+      online: true,
+      models: [{ name: 'openai' }, { name: 'mistral' }, { name: 'llama' }],
+      error: null
+    };
+  }
   const root = getOllamaRoot(endpoint);
   try {
     const controller = new AbortController();
@@ -51,28 +58,43 @@ async function checkOllamaStatus(endpoint, apiKey = '') {
 
 async function streamChat({ endpoint, model, apiKey, messages, temperature = 0.85, onToken, onThinking, signal }) {
   const base = normalizeBaseUrl(endpoint);
+  const isPollinations = base.includes('text.pollinations.ai');
+  const targetUrl = isPollinations ? 'https://text.pollinations.ai/openai' : `${base}/chat/completions`;
   const headers = { 'Content-Type': 'application/json' };
-  if (apiKey && apiKey.trim()) {
+  if (!isPollinations && apiKey && apiKey.trim()) {
     headers.Authorization = `Bearer ${apiKey.trim()}`;
   }
 
-  const res = await fetch(`${base}/chat/completions`, {
+  const reqBody = {
+    model: isPollinations ? (['openai', 'mistral', 'llama'].includes(model) ? model : 'openai') : (model || 'qwen2.5:7b'),
+    messages,
+    temperature,
+    stream: !isPollinations
+  };
+  if (!isPollinations) {
+    reqBody.frequency_penalty = 0.55;
+    reqBody.presence_penalty = 0.45;
+  }
+
+  const res = await fetch(targetUrl, {
     method: 'POST',
     headers,
     signal,
-    body: JSON.stringify({
-      model: model || 'qwen2.5:7b',
-      messages,
-      temperature,
-      frequency_penalty: 0.55,
-      presence_penalty: 0.45,
-      stream: true
-    })
+    body: JSON.stringify(reqBody)
   });
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     throw new Error(`Model API error (HTTP ${res.status}): ${text.slice(0, 300) || res.statusText}`);
+  }
+
+  const ctype = (res.headers.get('content-type') || '').toLowerCase();
+  if (!res.body || !res.body.getReader || ctype.includes('application/json')) {
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content || data?.message?.content || '';
+    if (!String(content).trim()) throw new Error('The AI model returned an empty response.');
+    if (onToken) onToken(content, content);
+    return content;
   }
 
   const reader = res.body.getReader();
