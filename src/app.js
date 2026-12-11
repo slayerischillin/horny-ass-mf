@@ -2429,14 +2429,30 @@ function hideSplashScreen() {
   }, 160);
 }
 
+function preloadImageUrl(url) {
+  return new Promise((resolve) => {
+    if (!url) return resolve();
+    const img = new Image();
+    const done = () => resolve();
+    img.onload = done;
+    img.onerror = done;
+    img.src = url;
+    setTimeout(done, 2500);
+  });
+}
+
 async function preloadInitialPortraits() {
-  const pending = state.motherItems.filter((m) => m.portraitPending).slice(0, 12);
-  if (pending.length === 0) return;
+  const items = state.motherItems.slice(0, 36);
+  if (items.length === 0) return;
   let doneCount = 0;
-  const resolveAll = Promise.all(
-    pending.map(async (m) => {
-      try {
-        const url = await window.arcforge.resolveMotherPortrait(m.id);
+  const total = items.length;
+  const minDelay = new Promise((resolve) => setTimeout(resolve, 900));
+
+  const runWorker = async (m) => {
+    try {
+      let url = m.avatar || '';
+      if (m.portraitPending) {
+        url = await window.arcforge.resolveMotherPortrait(m.id);
         m.portraitPending = false;
         if (url) {
           m.avatar = url;
@@ -2446,13 +2462,27 @@ async function preloadInitialPortraits() {
             setMediaPortrait(card, url, initials, m.accent);
           }
         }
-      } catch {}
-      doneCount += 1;
-      setSplashProgress(45 + Math.round((doneCount / pending.length) * 52), `Loading character portraits (${doneCount}/${pending.length})…`);
-    })
-  );
-  const capTimeout = new Promise((resolve) => setTimeout(resolve, 3200));
-  await Promise.race([resolveAll, capTimeout]);
+      }
+      if (url) await preloadImageUrl(url);
+    } catch {}
+    doneCount += 1;
+    setSplashProgress(
+      35 + Math.round((doneCount / total) * 62),
+      `Loading portraits (${doneCount}/${total})…`
+    );
+  };
+
+  // Run with 8 concurrent workers so all 36 cards finish cleanly
+  const queue = [...items];
+  const workers = Array.from({ length: 8 }, async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (item) await runWorker(item);
+    }
+  });
+
+  const capTimeout = new Promise((resolve) => setTimeout(resolve, 6500));
+  await Promise.all([minDelay, Promise.race([Promise.all(workers), capTimeout])]);
 }
 
 // Boot
