@@ -1,0 +1,661 @@
+/* Standalone Mobile / iOS / PWA runtime bridge when running outside Electron */
+(function () {
+  if (window.arcforge) return;
+
+  const STORAGE_KEY = 'arcforge_mobile_store_v1';
+  const API_KEY_STORAGE = 'arcforge_mobile_api_key_v1';
+  const CATALOG = window.__ARCFORGE_CATALOG__ || { worlds: [], characters: [] };
+  const WORLDS = CATALOG.worlds || [];
+  const ALL_CHARACTERS = CATALOG.characters || [];
+
+  const streamListeners = new Set();
+  const storeListeners = new Set();
+  let activeAbortController = null;
+  let cachedShuffled = null;
+
+  function uid(prefix) {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function createDefaultStore() {
+    return {
+      version: 2,
+      settings: {
+        endpoint: 'http://127.0.0.1:11434/v1',
+        model: 'qwen2.5:7b',
+        temperature: 0.85,
+        autoExtractMemory: true,
+        showMemoryBadges: true,
+        userBirthday: '',
+        uncensored: false
+      },
+      activePersonaId: 'persona_default',
+      motherPortraits: {},
+      personas: [
+        {
+          id: 'persona_default',
+          name: 'Wanderer',
+          title: 'Unbound Traveler',
+          pronouns: 'they/them',
+          age: 'Adult',
+          alignment: 'Chaotic Neutral',
+          powerTier: 'Adaptive',
+          appearance: '',
+          outfit: '',
+          marks: '',
+          abilities: '',
+          fightingStyle: '',
+          personality: '',
+          speechStyle: '',
+          flaws: '',
+          goals: '',
+          backstory: '',
+          secret: '',
+          avatar: ''
+        }
+      ],
+      chats: []
+    };
+  }
+
+  function loadStore() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const base = createDefaultStore();
+        return {
+          ...base,
+          ...parsed,
+          settings: { ...base.settings, ...(parsed.settings || {}) },
+          motherPortraits: parsed.motherPortraits || {},
+          personas: Array.isArray(parsed.personas) && parsed.personas.length ? parsed.personas : base.personas,
+          chats: Array.isArray(parsed.chats) ? parsed.chats : []
+        };
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+    return createDefaultStore();
+  }
+
+  let store = loadStore();
+
+  function saveStore() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    } catch {
+      // ignore quota errors
+    }
+    for (const cb of storeListeners) {
+      try { cb(store); } catch {}
+    }
+  }
+
+  function emitStream(evt) {
+    for (const cb of streamListeners) {
+      try { cb(evt); } catch {}
+    }
+  }
+
+  // Safety checks mirroring electron/banList.js
+  const EXPLICIT_RX = [
+    /\b(cock|dick|pussy|cunt|clit|cum|jizz|semen|blowjob|handjob|titjob|deepthroat|fuck(?:ing|ed|s)?|sucking\s+(?:my|his|her|their|off|it)|suck\s+(?:my|his|her|their|it)\b|masturbat|orgasm|intercourse|vaginal|anal\s+sex|penetrat|ejaculat|erection|horny|penis|vagina|genitals|veiny\s+member)\b/i
+  ];
+  function isMinorAge(ageStr) {
+    const s = String(ageStr || '').trim().toLowerCase();
+    if (!s) return false;
+    const nums = s.match(/\d+/g);
+    if (nums && nums.length > 0) {
+      const first = parseInt(nums[0], 10);
+      return !Number.isNaN(first) && first > 0 && first < 18;
+    }
+    return /\b(child|kid|minor|underage|toddler|infant|preteen|middle school|freshman)\b/.test(s);
+  }
+  function containsExplicitSexualContent(text) {
+    const str = String(text || '');
+    return Boolean(str && EXPLICIT_RX.some((rx) => rx.test(str)));
+  }
+  function checkCensorSafety(text, persona, uncensored) {
+    if (persona && isMinorAge(persona.age) && containsExplicitSexualContent(text)) {
+      return 'Explicit sexual content is not allowed with a persona under age 18.';
+    }
+    if (!uncensored && containsExplicitSexualContent(text)) {
+      return 'Explicit sexual content is disabled for users under 18.';
+    }
+    return null;
+  }
+
+  // Life Simulation mirroring electron/lifeSim.js
+  const CHAR_OUTFITS = {
+    yoruichi: [
+      'sleek black compression leggings, a cropped backless halter top, and gold wrist cuffs',
+      'high-waisted dark athletic leggings, an open-shoulder orange zip hoodie, and bandages',
+      'form-fitting midnight-blue yoga leggings, a midriff-baring sleeveless turtleneck, and ankle wraps',
+      'fitted charcoal leggings, a revealing side-slit kimono-style crop top, and gold hairpins'
+    ],
+    stealth_agile: [
+      'a fitted dark bodysuit with thigh-high wraps and a cropped tactical vest',
+      'sleek obsidian leggings, a sleeveless high-collar crop top, and fingerless gloves',
+      'matte-black cargo joggers, a strapped harness top, and silent-step boots'
+    ],
+    warrior_royalty: [
+      'a tailored white-and-gold haori over fitted dark hakama and a sash',
+      'an armored shoulder-guard mantle over a sleek crimson tunic and leather boots',
+      'a crisp high-collar captain coat draped over a fitted sleeveless undershirt'
+    ],
+    goth_occult: [
+      'a lace-trimmed black corset top, pleated mini-skirt, and thigh-high stockings',
+      'an oversized dark knit sweater slipping off one shoulder, fishnets, and platform boots',
+      'a sleek dark slip dress with silver chains and a cropped leather jacket'
+    ],
+    modern_casual: [
+      'an oversized graphic tee, fitted denim shorts, and clean white sneakers',
+      'a soft cropped cardigan, high-waisted pleated skirt, and knee socks',
+      'a fitted ribbed tank top, baggy cargo pants, and a layered silver necklace'
+    ]
+  };
+  const CHAR_ROUTINES = {
+    yoruichi: [
+      'Dawn flash-step sprints across the rooftops, a long stretch in the sun, and a fresh shower',
+      'Morning agility drills in the training grounds, cat-form nap on a warm wall, and evening tea',
+      'High-speed shunpo sparring, soaking in the hot springs, and prowling the district'
+    ],
+    stealth_agile: [
+      'Pre-dawn blade & footwork drills, cold-water wash, and gear inspection',
+      'Rooftop parkour conditioning, meditation, and evening shadow-step practice'
+    ],
+    warrior_royalty: [
+      'Morning sword forms in the courtyard, tactical briefing, and armor polish',
+      'Endurance sparring, reviewing squad dispatches, and evening tea ceremony'
+    ],
+    goth_occult: [
+      'Late-morning coffee, tarot & grimoire study, and curating today’s aesthetic',
+      'Afternoon walk through the quietest streets, ritual prep, and midnight music'
+    ],
+    modern_casual: [
+      'Morning skincare & coffee, checking messages, and picking out today’s fit',
+      'Light workout, grabbing iced matcha, and relaxing with music'
+    ]
+  };
+
+  function detectArchetype(chat) {
+    const hay = `${chat?.narratorName || ''} ${chat?.name || ''} ${chat?.worldName || ''} ${chat?.situation || ''} ${chat?.worldRules || ''}`.toLowerCase();
+    if (/\byoruichi\b/.test(hay)) return 'yoruichi';
+    if (/\b(shinobi|ninja|assassin|rogue|stealth|shunpo|shadow|kunai|anbu)\b/.test(hay)) return 'stealth_agile';
+    if (/\b(captain|hashira|knight|sword|soul society|bleach|demon slayer|paladin|samurai|commander)\b/.test(hay)) return 'warrior_royalty';
+    if (/\b(devil|demon|vampire|witch|goth|chainsaw|occult|curse|jujutsu|dark)\b/.test(hay)) return 'goth_occult';
+    return 'modern_casual';
+  }
+  function hashStr(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i += 1) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    return Math.abs(h);
+  }
+  function ensureLifeState(chat) {
+    if (!chat.life) {
+      const arch = detectArchetype(chat);
+      const seed = hashStr(chat.id || chat.narratorName || 'char');
+      chat.life = {
+        day: 1,
+        level: 1,
+        xp: 0,
+        xpToNext: 100,
+        archetype: arch,
+        currentOutfit: CHAR_OUTFITS[arch][seed % CHAR_OUTFITS[arch].length],
+        lastRoutine: CHAR_ROUTINES[arch][seed % CHAR_ROUTINES[arch].length],
+        routineDoneToday: true
+      };
+    }
+    return chat.life;
+  }
+  function grantXp(chat, amount = 15) {
+    const life = ensureLifeState(chat);
+    life.xp += amount;
+    let leveledUp = false;
+    while (life.xp >= life.xpToNext) {
+      life.xp -= life.xpToNext;
+      life.level += 1;
+      life.xpToNext = Math.round(life.xpToNext * 1.35);
+      leveledUp = true;
+    }
+    return { life, leveledUp };
+  }
+  function advanceDay(chat) {
+    const life = ensureLifeState(chat);
+    life.day += 1;
+    const arch = detectArchetype(chat);
+    life.archetype = arch;
+    const seed = hashStr(`${chat.id || 'c'}-${life.day}`);
+    const outfits = CHAR_OUTFITS[arch];
+    const routines = CHAR_ROUTINES[arch];
+    let nextOutfit = outfits[(seed + life.day) % outfits.length];
+    if (outfits.length > 1 && nextOutfit === life.currentOutfit) {
+      nextOutfit = outfits[(seed + life.day + 1) % outfits.length];
+    }
+    life.currentOutfit = nextOutfit;
+    life.lastRoutine = routines[(seed + life.day) % routines.length];
+    const { leveledUp } = grantXp(chat, 35);
+    const charName = chat.narratorName || chat.name || 'Character';
+    return {
+      life,
+      leveledUp,
+      bannerText: `${charName} finished their routine. Their new clothes are ${life.currentOutfit}.`
+    };
+  }
+
+  function ensureMemoryBank(chat) {
+    if (!chat.memory) {
+      chat.memory = {
+        pinnedFacts: [],
+        semanticFacts: [],
+        relationships: [],
+        episodicSummaries: [],
+        worldState: { location: '', timeOfDay: '', activeThreat: '', arcGoal: '', notes: '' }
+      };
+    }
+    return chat.memory;
+  }
+
+  function findChat(id) {
+    return store.chats.find((c) => c.id === id) || null;
+  }
+  function findPersona(id) {
+    return store.personas.find((p) => p.id === id) || store.personas[0] || null;
+  }
+
+  async function checkOllamaStatus(endpoint) {
+    const base = String(endpoint || 'http://127.0.0.1:11434/v1').trim().replace(/\/+$/, '');
+    const root = base.replace(/\/v1$/i, '');
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3000);
+      const res = await fetch(`${root}/api/tags`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) return { online: false, models: [], error: `HTTP ${res.status}` };
+      const data = await res.json();
+      const models = Array.isArray(data.models) ? data.models.map((m) => ({ name: m.name || m.model })) : [];
+      return { online: true, models, error: null };
+    } catch (err) {
+      return { online: false, models: [], error: err.message || 'Endpoint offline' };
+    }
+  }
+
+  function buildSystemPrompt(chat, persona, worldObj) {
+    const charName = chat.narratorName || chat.name || 'Character';
+    const life = ensureLifeState(chat);
+    const isTexting = chat.textingMode !== false;
+    const pInfo = persona ? `${persona.name} (${persona.pronouns || 'they/them'}, ${persona.age || 'Adult'})` : 'User';
+    const parts = [
+      `You are roleplaying as ${charName} in ${worldObj?.name || chat.worldName || 'this universe'}.`,
+      `User Persona: ${pInfo}.`,
+      `Situation: ${chat.situation || ''}`,
+      chat.worldRules ? `World Rules: ${chat.worldRules}` : '',
+      `[DAILY LIFE & APPEARANCE]\nDay: ${life.day} | Level: ${life.level}\nToday's Routine: ${life.lastRoutine}\nCurrently Wearing: ${life.currentOutfit}`,
+      isTexting
+        ? `Respond in Texting Mode as ${charName} — direct, natural chat messages as if texting on a phone. Never write dialogue or actions for ${persona?.name || 'the user'}.`
+        : `Respond in vivid third-person narrative as ${charName} and NPCs only. Never control ${persona?.name || 'the user'}.`
+    ];
+    return parts.filter(Boolean).join('\n\n');
+  }
+
+  async function streamCompletion(messages, onToken, onThinking, signal) {
+    const base = String(store.settings.endpoint || 'http://127.0.0.1:11434/v1').trim().replace(/\/+$/, '');
+    const apiKey = localStorage.getItem(API_KEY_STORAGE) || '';
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify({
+        model: store.settings.model || 'qwen2.5:7b',
+        messages,
+        temperature: Number(store.settings.temperature) || 0.85,
+        stream: true
+      })
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`Model API error (HTTP ${res.status}): ${txt.slice(0, 200) || res.statusText}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    let full = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(payload);
+          const choice = parsed?.choices?.[0];
+          const reasoning = choice?.delta?.reasoning ?? choice?.delta?.thinking ?? '';
+          if (reasoning && onThinking) onThinking();
+          const delta = choice?.delta?.content ?? choice?.message?.content ?? '';
+          if (delta) {
+            full += delta;
+            if (onToken) onToken(delta, full);
+          }
+        } catch {}
+      }
+    }
+    if (!full.trim()) throw new Error('The AI model returned an empty response.');
+    return full;
+  }
+
+  window.arcforge = {
+    init: async () => {
+      const ollama = await checkOllamaStatus(store.settings.endpoint);
+      return { store, worlds: WORLDS, mothersCount: ALL_CHARACTERS.length, ollama };
+    },
+    queryMothers: async (payload = {}) => {
+      const q = String(payload.search || '').trim().toLowerCase();
+      const cat = String(payload.category || 'All');
+      const offset = Math.max(0, Number(payload.offset || 0));
+      const limit = Math.min(120, Math.max(12, Number(payload.limit || 48)));
+      if (payload.random && (!cachedShuffled || payload.reshuffle)) {
+        cachedShuffled = [...ALL_CHARACTERS].sort(() => Math.random() - 0.5);
+      }
+      const pool = payload.random ? cachedShuffled : ALL_CHARACTERS;
+      const filtered = q || cat !== 'All'
+        ? pool.filter((m) => (cat === 'All' || m.category === cat) && (!q || m.searchBlob.includes(q)))
+        : pool;
+      const items = filtered.slice(offset, offset + limit).map((m) => ({
+        ...m,
+        avatar: store.motherPortraits?.[m.id] || m.avatar
+      }));
+      return { totalCatalog: ALL_CHARACTERS.length, totalMatched: filtered.length, items };
+    },
+    resolveMotherPortrait: async (id) => store.motherPortraits?.[id] || '',
+    setMotherPortrait: async ({ motherId, imageUrl }) => {
+      if (imageUrl) store.motherPortraits[motherId] = imageUrl;
+      saveStore();
+      return { avatar: store.motherPortraits[motherId] || '' };
+    },
+    openGoogleImages: async (query) => {
+      window.open(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`, '_blank');
+      return true;
+    },
+    checkOllama: async () => checkOllamaStatus(store.settings.endpoint),
+    saveSettings: async (payload = {}) => {
+      if (payload.endpoint !== undefined) store.settings.endpoint = String(payload.endpoint).trim() || 'http://127.0.0.1:11434/v1';
+      if (payload.model !== undefined) store.settings.model = String(payload.model).trim() || 'qwen2.5:7b';
+      if (payload.temperature !== undefined) store.settings.temperature = Number(payload.temperature) || 0.85;
+      if (payload.autoExtractMemory !== undefined) store.settings.autoExtractMemory = Boolean(payload.autoExtractMemory);
+      if (payload.showMemoryBadges !== undefined) store.settings.showMemoryBadges = Boolean(payload.showMemoryBadges);
+      if (payload.userBirthday !== undefined && !store.settings.userBirthday) {
+        const bdayStr = String(payload.userBirthday || '').trim();
+        store.settings.userBirthday = bdayStr;
+        const dob = new Date(bdayStr);
+        if (bdayStr && !Number.isNaN(dob.getTime())) {
+          const now = new Date();
+          let age = now.getFullYear() - dob.getFullYear();
+          const m = now.getMonth() - dob.getMonth();
+          if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age -= 1;
+          store.settings.uncensored = age >= 18;
+        } else {
+          store.settings.uncensored = false;
+        }
+      }
+      if (typeof payload.apiKey === 'string' && payload.apiKey.trim()) {
+        localStorage.setItem(API_KEY_STORAGE, payload.apiKey.trim());
+      } else if (payload.clearApiKey) {
+        localStorage.removeItem(API_KEY_STORAGE);
+      }
+      saveStore();
+      const ollama = await checkOllamaStatus(store.settings.endpoint);
+      return { store, ollama };
+    },
+    savePersona: async (persona) => {
+      const idx = store.personas.findIndex((p) => p.id === persona.id);
+      const saved = { ...persona, id: persona.id || uid('persona') };
+      if (idx >= 0) store.personas[idx] = saved;
+      else store.personas.push(saved);
+      store.activePersonaId = saved.id;
+      saveStore();
+      return { store, persona: saved };
+    },
+    generatePersonaAi: async () => {
+      throw new Error('Configure a connected LLM endpoint in Settings first.');
+    },
+    deletePersona: async (id) => {
+      if (store.personas.length <= 1) throw new Error('Cannot delete the last persona.');
+      store.personas = store.personas.filter((p) => p.id !== id);
+      if (store.activePersonaId === id) store.activePersonaId = store.personas[0].id;
+      saveStore();
+      return { store };
+    },
+    setActivePersona: async (id) => {
+      store.activePersonaId = id;
+      saveStore();
+      return { store };
+    },
+    createChat: async (payload) => {
+      const activeP = findPersona(payload.personaId || store.activePersonaId);
+      const err = checkCensorSafety(`${payload.situation || ''} ${payload.worldRules || ''}`, activeP, Boolean(store.settings.uncensored));
+      if (err) throw new Error(err);
+      const worldObj = WORLDS.find((w) => w.id === payload.worldId) || null;
+      const chat = {
+        id: uid('story'),
+        name: String(payload.name || worldObj?.name || 'Custom RPG').trim(),
+        worldId: worldObj ? worldObj.id : 'custom',
+        worldName: String(payload.worldName || worldObj?.name || 'Custom RPG').trim(),
+        narratorName: String(payload.narratorName || '').trim(),
+        worldAvatar: payload.worldAvatar || '',
+        narratorAvatar: payload.narratorAvatar || '',
+        personaId: activeP?.id || store.activePersonaId,
+        situation: String(payload.situation || '').trim(),
+        worldRules: String(payload.worldRules || '').trim(),
+        textingMode: payload.textingMode !== false,
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      ensureMemoryBank(chat);
+      ensureLifeState(chat);
+      store.chats.unshift(chat);
+      saveStore();
+      return { chat, store };
+    },
+    expandSituations: async (payload) => ({
+      options: [payload?.situation || 'Continue the scene right where it started.']
+    }),
+    updateChatMeta: async (payload) => {
+      const chat = findChat(payload.chatId);
+      if (!chat) throw new Error('Story not found.');
+      if (payload.textingMode !== undefined) chat.textingMode = Boolean(payload.textingMode);
+      if (payload.name !== undefined) chat.name = String(payload.name).trim();
+      if (payload.narratorName !== undefined) chat.narratorName = String(payload.narratorName).trim();
+      if (payload.worldAvatar !== undefined) chat.worldAvatar = payload.worldAvatar;
+      if (payload.narratorAvatar !== undefined) chat.narratorAvatar = payload.narratorAvatar;
+      if (payload.personaId !== undefined) chat.personaId = payload.personaId;
+      chat.updatedAt = Date.now();
+      saveStore();
+      return { chat, store };
+    },
+    nextDay: async ({ chatId }) => {
+      const chat = findChat(chatId);
+      if (!chat) throw new Error('Story not found.');
+      const res = advanceDay(chat);
+      chat.updatedAt = Date.now();
+      saveStore();
+      return { chat, ...res };
+    },
+    deleteChat: async (id) => {
+      store.chats = store.chats.filter((c) => c.id !== id);
+      saveStore();
+      return { store };
+    },
+    generate: async ({ chatId, mode, text }) => {
+      const chat = findChat(chatId);
+      if (!chat) throw new Error('Story not found.');
+      ensureMemoryBank(chat);
+      ensureLifeState(chat);
+      if (mode === 'send' || mode === 'start') grantXp(chat, 15);
+      const persona = findPersona(chat.personaId || store.activePersonaId);
+      const err = checkCensorSafety(`${chat.situation || ''} ${text || ''}`, persona, Boolean(store.settings.uncensored));
+      if (err) throw new Error(err);
+
+      const worldObj = WORLDS.find((w) => w.id === chat.worldId) || null;
+      let promptQuery = String(text || '').trim();
+      if (mode === 'start') {
+        promptQuery = `Start directly in this situation: "${chat.situation}". Portray ONLY ${chat.narratorName || 'the character'}.`;
+      } else if (mode === 'send') {
+        if (!promptQuery) throw new Error('Message cannot be empty.');
+        chat.messages.push({ id: uid('msg'), role: 'user', content: promptQuery, createdAt: Date.now() });
+      } else if (mode === 'continue') {
+        promptQuery = 'Continue seamlessly from where it left off.';
+      } else if (mode === 'retry') {
+        const last = chat.messages[chat.messages.length - 1];
+        if (last?.role === 'assistant') chat.messages.pop();
+        const prevUser = [...chat.messages].reverse().find((m) => m.role === 'user');
+        promptQuery = prevUser ? prevUser.content : `Start in: ${chat.situation}`;
+      }
+
+      const sysPrompt = buildSystemPrompt(chat, persona, worldObj);
+      const recent = chat.messages.slice(-16).map((m) => ({ role: m.role, content: m.content }));
+      const apiMessages = [{ role: 'system', content: sysPrompt }, ...recent];
+      if (mode === 'start' || mode === 'continue') apiMessages.push({ role: 'user', content: promptQuery });
+
+      activeAbortController = new AbortController();
+      const streamId = uid('stream');
+      emitStream({ type: 'start', streamId, chatId, mode, verbatimCount: 0 });
+
+      try {
+        const out = await streamCompletion(
+          apiMessages,
+          (delta, full) => emitStream({ type: 'token', streamId, chatId, delta, full }),
+          () => emitStream({ type: 'thinking', streamId, chatId }),
+          activeAbortController.signal
+        );
+        const msg = { id: uid('msg'), role: 'assistant', content: out, variants: [out], activeVariant: 0, createdAt: Date.now() };
+        chat.messages.push(msg);
+        chat.updatedAt = Date.now();
+        saveStore();
+        emitStream({ type: 'done', streamId, chatId });
+        return { chat, store };
+      } catch (e) {
+        emitStream({ type: 'error', streamId, chatId, error: e.message });
+        throw e;
+      } finally {
+        activeAbortController = null;
+      }
+    },
+    abortGeneration: async () => {
+      if (activeAbortController) activeAbortController.abort();
+      return true;
+    },
+    switchVariant: async ({ chatId, messageId, delta }) => {
+      const chat = findChat(chatId);
+      const msg = chat?.messages.find((m) => m.id === messageId);
+      if (msg && Array.isArray(msg.variants) && msg.variants.length > 0) {
+        msg.activeVariant = (msg.activeVariant + delta + msg.variants.length) % msg.variants.length;
+        msg.content = msg.variants[msg.activeVariant];
+        saveStore();
+      }
+      return { chat, store };
+    },
+    enhanceInput: async ({ text }) => ({ text }),
+    editMessage: async ({ chatId, messageId, content }) => {
+      const chat = findChat(chatId);
+      const msg = chat?.messages.find((m) => m.id === messageId);
+      if (msg) {
+        msg.content = String(content || '');
+        saveStore();
+      }
+      return { chat, store };
+    },
+    rewindTo: async ({ chatId, messageId }) => {
+      const chat = findChat(chatId);
+      if (chat) {
+        const idx = chat.messages.findIndex((m) => m.id === messageId);
+        if (idx >= 0) chat.messages = chat.messages.slice(0, idx + 1);
+        saveStore();
+      }
+      return { chat, store };
+    },
+    addPin: async (chatId, text) => {
+      const chat = findChat(chatId);
+      if (chat) {
+        ensureMemoryBank(chat).pinnedFacts.push({ id: uid('pin'), text: String(text || '').trim() });
+        saveStore();
+      }
+      return { chat };
+    },
+    deleteMemoryItem: async (chatId, layer, itemId) => {
+      const chat = findChat(chatId);
+      if (chat?.memory?.[layer] && Array.isArray(chat.memory[layer])) {
+        chat.memory[layer] = chat.memory[layer].filter((x) => x.id !== itemId);
+        saveStore();
+      }
+      return { chat };
+    },
+    updateWorldState: async (chatId, worldState) => {
+      const chat = findChat(chatId);
+      if (chat) {
+        ensureMemoryBank(chat).worldState = { ...ensureMemoryBank(chat).worldState, ...worldState };
+        saveStore();
+      }
+      return { chat };
+    },
+    upsertRelationship: async (chatId, rel) => {
+      const chat = findChat(chatId);
+      if (chat) {
+        const bank = ensureMemoryBank(chat);
+        const idx = bank.relationships.findIndex((r) => r.id === rel.id || r.name === rel.name);
+        const item = { ...rel, id: rel.id || uid('rel') };
+        if (idx >= 0) bank.relationships[idx] = item;
+        else bank.relationships.push(item);
+        saveStore();
+      }
+      return { chat };
+    },
+    addSemanticFact: async (chatId, fact) => {
+      const chat = findChat(chatId);
+      if (chat) {
+        ensureMemoryBank(chat).semanticFacts.push({ id: uid('fact'), text: String(fact || '').trim() });
+        saveStore();
+      }
+      return { chat };
+    },
+    searchMemory: async (chatId, query) => {
+      const chat = findChat(chatId);
+      const q = String(query || '').toLowerCase();
+      const hits = (chat?.messages || []).filter((m) => m.content.toLowerCase().includes(q));
+      return { hits };
+    },
+    extractMemoryNow: async (chatId) => ({ chat: findChat(chatId) }),
+    pickAvatarFile: async () => new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return resolve('');
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.readAsDataURL(file);
+      };
+      input.click();
+    }),
+    saveAvatarDataUrl: async (dataUrl) => dataUrl || '',
+    windowControl: async () => true,
+    onStreamEvent: (cb) => {
+      streamListeners.add(cb);
+      return () => streamListeners.delete(cb);
+    },
+    onStoreUpdated: (cb) => {
+      storeListeners.add(cb);
+      return () => storeListeners.delete(cb);
+    }
+  };
+})();

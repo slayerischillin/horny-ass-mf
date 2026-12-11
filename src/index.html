@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Arcforge" />
+  <meta name="theme-color" content="#0a0a0d" />
+  <title>Arcforge</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="titlebar">
+    <div class="titlebar-left">
+      <button class="mobile-icon-btn" id="mobileMenuBtn" type="button" aria-label="Open menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="brand-mark">
+        <span class="brand-icon">A</span>
+        <span>Arcforge</span>
+      </div>
+      <span class="free-pill">Local Engine · Unlimited</span>
+    </div>
+    <div class="titlebar-right">
+      <button class="ollama-pill" id="ollamaPill" title="Refresh Ollama status">
+        <span class="dot"></span>
+        <span id="ollamaLabel">Connecting</span>
+      </button>
+      <select class="model-select" id="quickModelSelect" title="Switch local AI model"></select>
+      <div class="win-btns">
+        <button class="win-btn" id="minBtn" title="Minimize" aria-label="Minimize">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="win-btn" id="maxBtn" title="Maximize" aria-label="Maximize">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+        </button>
+        <button class="win-btn close" id="closeBtn" title="Close" aria-label="Close">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <div class="mobile-sidebar-backdrop" id="mobileSidebarBackdrop" hidden></div>
+    <aside class="sidebar" id="appSidebar">
+      <button class="nav-btn active" id="navExplore">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        <span>Explore</span>
+      </button>
+      <button class="nav-btn" id="navPersonas">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span>Personas</span>
+      </button>
+      <button class="nav-btn" id="navCustomRpg">
+        <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+        <span>Create</span>
+      </button>
+
+      <div class="sidebar-label">Stories</div>
+      <div class="story-list" id="storyList"></div>
+
+      <div class="persona-dock">
+        <div class="persona-card-mini" id="openPersonaBtn" title="Switch persona or upload PFP">
+          <div class="avatar round" id="sidebarPersonaAvatar">W</div>
+          <div class="story-item-meta">
+            <div class="story-item-title" id="sidebarPersonaName">Wanderer</div>
+            <div class="story-item-sub">Active Persona</div>
+          </div>
+        </div>
+        <button class="nav-btn" id="openSettingsBtn">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <div class="center-pane">
+        <div class="error-strip" id="errorStrip" hidden>
+          <span id="errorText"></span>
+          <button class="msg-mini-btn" id="dismissErrorBtn">Close</button>
+        </div>
+
+        <!-- EXPLORE FEED -->
+        <section class="explore-view" id="exploreView">
+          <div class="swerve-hero">
+            <div class="swerve-hero-art" style="background-image:url('assets/worlds/hashira-meeting.jpg');"></div>
+            <div class="swerve-hero-inner">
+              <div class="swerve-hero-badge-row">
+                <span class="swerve-badge-free">Free</span>
+                <span>Unfiltered AI Character Chat</span>
+              </div>
+              <h1 class="swerve-hero-title">
+                AI character chat<br />
+                <span class="swerve-hero-accent">that feels truly alive</span>
+              </h1>
+              <p class="swerve-hero-sub">Zero credits, 6-layer persistent memory, live token streaming, and super-advanced personas.</p>
+              <div class="swerve-search-bar">
+                <svg class="swerve-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="worldSearchInput" placeholder="Search characters, anime, or celebrities..." />
+                <button class="swerve-search-btn" type="button" id="worldSearchBtn">Search</button>
+              </div>
+              <div class="swerve-quick-row">
+                <button class="btn primary" id="heroQuickStartBtn">Name a Situation</button>
+                <button class="btn" id="shuffleExploreBtn">Shuffle Feed</button>
+                <button class="btn" id="heroPersonaBtn">Create Persona</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-header-row">
+            <h2>Characters</h2>
+            <span class="muted" id="exploreCharCount">Randomized feed</span>
+          </div>
+          <div class="swerve-grid" id="exploreCharsGrid"></div>
+
+          <div class="swerve-center-cta">
+            <button class="swerve-pill-btn" id="loadMoreMothersBtn" hidden>Load More</button>
+          </div>
+
+          <div class="section-header-row" style="margin-top:28px;">
+            <h2>Anime Worlds</h2>
+            <span class="muted">Select a universe</span>
+          </div>
+          <div class="swerve-grid" id="worldsGrid"></div>
+        </section>
+
+        <!-- PERSONAS STUDIO VIEW -->
+        <section class="explore-view" id="personasView" hidden>
+          <div class="swerve-hero">
+            <div class="swerve-hero-art" style="background-image:url('assets/worlds/custom.jpg');"></div>
+            <div class="swerve-hero-inner">
+              <div class="eyebrow">IDENTITY STUDIO</div>
+              <h1 class="swerve-hero-title" style="margin-top:4px;">Your Personas</h1>
+              <p class="swerve-hero-sub">Build detailed protagonist dossiers with powers, outfits, flaws, speech style, and hidden secrets.</p>
+              <div class="swerve-quick-row">
+                <button class="btn primary" id="studioCreatePersonaBtn">New Persona</button>
+              </div>
+            </div>
+          </div>
+          <div class="personas-grid" id="personasGrid"></div>
+        </section>
+
+        <!-- CHAT VIEW -->
+        <section class="chat-view" id="chatView" hidden>
+          <div class="chat-backdrop" id="chatBackdrop"></div>
+
+          <div class="chat-topbar">
+            <div class="chat-topbar-left">
+              <button class="mobile-icon-btn" id="mobileChatBackBtn" type="button" aria-label="Back to Explore">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <div class="avatar" id="chatWorldAvatar">A</div>
+              <div class="chat-title-block">
+                <strong id="chatTitle">Story Title</strong>
+                <span id="chatSubtitle">Universe · 0 messages</span>
+              </div>
+            </div>
+            <div class="chat-topbar-actions">
+              <button class="btn" id="chatPersonaBtn" title="Switch or edit persona"><span id="chatPersonaLabel">Wanderer</span></button>
+              <button class="btn" id="editCastBtn">Cast &amp; PFPs</button>
+              <button class="btn" id="toggleMemoryBtn">Memory Vault</button>
+              <button class="btn danger" id="deleteStoryBtn">Delete</button>
+            </div>
+          </div>
+
+          <div class="life-sim-banner" id="lifeSimBanner" hidden>
+            <div class="life-sim-left">
+              <span class="life-sim-badge" id="lifeSimBadge">Day 1 · Lv 1</span>
+              <span class="life-sim-text" id="lifeSimText"></span>
+            </div>
+            <button class="btn" id="nextDayBtn" type="button">Next Day</button>
+          </div>
+
+          <div class="chat-messages" id="chatMessages"></div>
+
+          <div class="chat-composer">
+            <div class="composer-tools">
+              <button class="btn active" id="textingModeBtn" title="Toggle direct texting replies vs full story narration">Texting Mode: ON</button>
+              <button class="btn" id="pinMemoryBtn">Pin Fact</button>
+              <button class="btn" id="enhanceBtn" title="Rewrite your draft into vivid RP prose">Enhance</button>
+              <button class="btn" id="retryBtn">Regenerate</button>
+              <button class="btn" id="continueBtn">Continue</button>
+              <button class="btn danger" id="stopBtn" hidden>Stop</button>
+              <span class="status-banner" id="chatStatus">Ready</span>
+            </div>
+            <div class="composer-box">
+              <textarea id="messageInput" placeholder="Text a message or describe what you do... (Enter to send, Shift+Enter for new line)"></textarea>
+              <button class="btn primary" id="sendBtn" style="height:46px;padding:0 20px;">Send</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- MEMORY VAULT DRAWER -->
+      <aside class="memory-drawer" id="memoryDrawer" hidden>
+        <div class="drawer-head">
+          <div>
+            <strong style="font-size:15px;">Memory Vault</strong>
+            <div class="muted" id="vaultCountLabel">6-Layer Persistent Engine</div>
+          </div>
+          <button class="btn" id="closeDrawerBtn">Close</button>
+        </div>
+
+        <div class="drawer-tabs">
+          <button class="drawer-tab active" data-tab="state">State &amp; Pins</button>
+          <button class="drawer-tab" data-tab="relations">Relations</button>
+          <button class="drawer-tab" data-tab="episodes">Facts &amp; Arc</button>
+          <button class="drawer-tab" data-tab="recall">Verbatim</button>
+        </div>
+
+        <div class="drawer-body" id="drawerBody"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- CREATE STORY MODAL -->
+  <dialog id="createDialog">
+    <div class="eyebrow" id="createWorldBadge">NEW STORY</div>
+    <h2 id="createModalTitle">Naruto RPG</h2>
+    <p class="muted" id="createModalDesc"></p>
+
+    <label class="field-label">Story Name</label>
+    <input class="input" id="createName" maxlength="100" />
+
+    <label class="field-label">Name the situation</label>
+    <textarea class="textarea" id="createSituation" rows="4" placeholder="E.g. Hinata is my mother, my deadbeat father is Naruto. I return to the Hidden Leaf after disappearing for three years."></textarea>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button class="btn primary" type="button" id="goWithFlowBtn" title="Use your exact typed situation and jump straight into chat">Go with the flow</button>
+        <button class="btn" type="button" id="expandSituationsBtn">Generate 5 Detailed Lore Situations</button>
+      </div>
+      <span class="muted">Auto-expands when you pause typing</span>
+    </div>
+    <div id="situationVariations" class="variations-list" hidden></div>
+    <div class="chips-row" id="situationChips"></div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Story / World PFP</label>
+        <div class="pfp-picker-box">
+          <div class="avatar" id="createWorldPfpPreview">W</div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <button class="btn" type="button" id="pickWorldPfpBtn">Upload PFP</button>
+            <button class="msg-mini-btn" type="button" id="clearWorldPfpBtn">Reset</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Narrator / Lead NPC PFP</label>
+        <div class="pfp-picker-box">
+          <div class="avatar round" id="createNarratorPfpPreview">N</div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <button class="btn" type="button" id="pickNarratorPfpBtn">Upload PFP</button>
+            <button class="msg-mini-btn" type="button" id="clearNarratorPfpBtn">Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Narrator / Lead Character Name</label>
+        <input class="input" id="createNarratorName" placeholder="Story Narrator (or Hinata, Yoruichi, Midnight…)" />
+      </div>
+      <div>
+        <label class="field-label">Your Active Persona</label>
+        <div style="display:flex;gap:6px;">
+          <select class="select" id="createPersonaSelect" style="flex:1;"></select>
+          <button class="btn" type="button" id="createModalNewPersonaBtn">New</button>
+        </div>
+      </div>
+    </div>
+
+    <label class="field-label">Extra World Rules &amp; Canon Overrides (optional)</label>
+    <textarea class="textarea" id="createWorldRules" rows="2" placeholder="Custom power levels, AU family tree, timeline changes, tone…"></textarea>
+
+    <div class="modal-actions">
+      <button class="btn" type="button" id="cancelCreateBtn">Cancel</button>
+      <button class="btn primary" type="button" id="beginStoryBtn">Begin Story</button>
+    </div>
+  </dialog>
+
+  <!-- PERSONAS MODAL -->
+  <dialog id="personaDialog">
+    <h2 id="personaDialogTitle">Create Super-Advanced Persona</h2>
+    <p class="muted">Build a multi-layered protagonist dossier. Hidden secrets remain unknown to NPCs until revealed.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;" id="personaPills"></div>
+
+    <div class="mem-card" style="margin-bottom:12px;">
+      <div class="mem-card-head"><span class="mem-tag">AI Persona Architect</span></div>
+      <div style="display:flex;gap:8px;">
+        <input class="input" id="pAiConcept" placeholder="Describe a 1-line concept (e.g. Exiled Uchiha tactician hiding a sealed eye)…" />
+        <button class="btn primary" type="button" id="pAiFillBtn" style="white-space:nowrap;">Auto-Fill Fields</button>
+      </div>
+    </div>
+
+    <div class="mem-card" style="margin-bottom:12px;">
+      <div class="mem-card-head">
+        <span class="mem-tag">Role &amp; Personality Presets</span>
+        <span class="muted">Click any button to load matching options &amp; fields</span>
+      </div>
+      <div class="chips-row" id="personaArchetypeBtns">
+        <button class="chip-btn" type="button" data-archetype="civilian">Civilian</button>
+        <button class="chip-btn" type="button" data-archetype="coward">Coward</button>
+        <button class="chip-btn" type="button" data-archetype="shy">Shy</button>
+        <button class="chip-btn" type="button" data-archetype="hero">Hero</button>
+        <button class="chip-btn" type="button" data-archetype="antihero">Anti-Hero</button>
+        <button class="chip-btn" type="button" data-archetype="villain">Villain</button>
+        <button class="chip-btn" type="button" data-archetype="prodigy">S-Rank Prodigy</button>
+        <button class="chip-btn" type="button" data-archetype="rogue">Rogue / Outlaw</button>
+      </div>
+      <div class="preset-subbox" id="personaSubOptionsBox">
+        <div class="preset-subbox-label" id="personaSubOptionsLabel">Other Options (select Civilian, Coward, Shy, or Hero above):</div>
+        <div class="chips-row" id="personaSubOptionsBtns"></div>
+      </div>
+    </div>
+
+    <div class="pfp-picker-box" style="margin-top:8px;">
+      <div class="avatar lg round" id="personaPfpPreview">W</div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <strong>Persona Profile Picture</strong>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" type="button" id="pickPersonaPfpBtn">Upload Image</button>
+          <button class="btn" type="button" id="clearPersonaPfpBtn">Remove</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Name</label>
+        <input class="input" id="pName" placeholder="e.g. Kaelen Uzumaki / Leo" />
+      </div>
+      <div>
+        <label class="field-label">Title / Epithet</label>
+        <input class="input" id="pTitle" placeholder="e.g. Missing-Nin Prodigy / Producer" />
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Pronouns</label>
+        <input class="input" id="pPronouns" placeholder="he/him, she/her, they/them" />
+      </div>
+      <div>
+        <label class="field-label">Age / Stage</label>
+        <input class="input" id="pAge" placeholder="e.g. 21 / Adult" />
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Moral Alignment</label>
+        <input class="input" id="pAlignment" placeholder="e.g. Chaotic Neutral / Anti-Hero" />
+        <div class="chips-row" data-field-chips="pAlignment" data-mode="set">
+          <button class="chip-btn" type="button" data-val="Lawful Good">Lawful Good</button>
+          <button class="chip-btn" type="button" data-val="Neutral Good">Neutral Good</button>
+          <button class="chip-btn" type="button" data-val="Chaotic Neutral">Chaotic Neutral</button>
+          <button class="chip-btn" type="button" data-val="Anti-Hero">Anti-Hero</button>
+          <button class="chip-btn" type="button" data-val="True Neutral">True Neutral</button>
+          <button class="chip-btn" type="button" data-val="Villain">Villain</button>
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Power Tier / Status</label>
+        <input class="input" id="pPowerTier" placeholder="e.g. S-Rank / Hashira / Civilian" />
+        <div class="chips-row" data-field-chips="pPowerTier" data-mode="set">
+          <button class="chip-btn" type="button" data-val="Civilian" data-sync-arch="civilian">Civilian</button>
+          <button class="chip-btn" type="button" data-val="Coward" data-sync-arch="coward">Coward</button>
+          <button class="chip-btn" type="button" data-val="Shy" data-sync-arch="shy">Shy</button>
+          <button class="chip-btn" type="button" data-val="Hero" data-sync-arch="hero">Hero</button>
+          <button class="chip-btn" type="button" data-val="S-Rank" data-sync-arch="prodigy">S-Rank</button>
+          <button class="chip-btn" type="button" data-val="Hashira">Hashira</button>
+          <button class="chip-btn" type="button" data-val="Rogue" data-sync-arch="rogue">Rogue</button>
+        </div>
+      </div>
+    </div>
+
+    <label class="field-label">Appearance</label>
+    <input class="input" id="pAppearance" placeholder="Eyes, hair, build, posture, aura…" />
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Signature Outfit / Gear</label>
+        <input class="input" id="pOutfit" placeholder="Cloak, suit, armor, jewelry…" />
+      </div>
+      <div>
+        <label class="field-label">Scars / Distinguishing Marks</label>
+        <input class="input" id="pMarks" placeholder="Tattoos, cursed seals, battle scars…" />
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Abilities / Powers</label>
+        <input class="input" id="pAbilities" placeholder="Devil Fruit, Haki, Chakra, Skills…" />
+      </div>
+      <div>
+        <label class="field-label">Fighting Style / Weapons</label>
+        <input class="input" id="pFightingStyle" placeholder="Kenjutsu, sniper, persuasion, stealth…" />
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Personality Traits</label>
+        <input class="input" id="pPersonality" placeholder="Stoic, witty, calculating, protective…" />
+        <div class="chips-row" data-field-chips="pPersonality" data-mode="append">
+          <button class="chip-btn" type="button" data-val="Shy">Shy</button>
+          <button class="chip-btn" type="button" data-val="Cowardly">Cowardly</button>
+          <button class="chip-btn" type="button" data-val="Heroic">Heroic</button>
+          <button class="chip-btn" type="button" data-val="Stoic">Stoic</button>
+          <button class="chip-btn" type="button" data-val="Protective">Protective</button>
+          <button class="chip-btn" type="button" data-val="Sarcastic">Sarcastic</button>
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Speech Style / Mannerisms</label>
+        <input class="input" id="pSpeechStyle" placeholder="Dry sarcasm, clipped orders, soft-spoken…" />
+        <div class="chips-row" data-field-chips="pSpeechStyle" data-mode="set">
+          <button class="chip-btn" type="button" data-val="Soft-spoken, hesitant, trails off">Soft-spoken</button>
+          <button class="chip-btn" type="button" data-val="Nervous stammering, panicked whispers">Nervous</button>
+          <button class="chip-btn" type="button" data-val="Steady, confident, reassuring">Confident</button>
+          <button class="chip-btn" type="button" data-val="Dry sarcasm, clipped replies">Dry sarcasm</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Flaws &amp; Weaknesses</label>
+        <input class="input" id="pFlaws" placeholder="Trust issues, reckless pride, stamina drain…" />
+        <div class="chips-row" data-field-chips="pFlaws" data-mode="append">
+          <button class="chip-btn" type="button" data-val="No combat training">No training</button>
+          <button class="chip-btn" type="button" data-val="Freezes or runs in danger">Runs in danger</button>
+          <button class="chip-btn" type="button" data-val="Easily flustered">Easily flustered</button>
+          <button class="chip-btn" type="button" data-val="Reckless self-sacrifice">Reckless</button>
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Goals &amp; Ambitions</label>
+        <input class="input" id="pGoals" placeholder="Protect family, surpass father, uncover truth…" />
+      </div>
+    </div>
+
+    <label class="field-label">Backstory &amp; Ties</label>
+    <textarea class="textarea" id="pBackstory" rows="2" placeholder="Where you came from, key relationships, turning points…"></textarea>
+
+    <label class="field-label">Hidden Secret</label>
+    <input class="input" id="pSecret" placeholder="e.g. You secretly possess a forbidden bloodline / work as a double agent…" />
+
+    <div class="modal-actions">
+      <button class="btn danger" type="button" id="deletePersonaBtn">Delete</button>
+      <button class="btn" type="button" id="newPersonaBtn">New Persona</button>
+      <button class="btn" type="button" id="closePersonaBtn">Close</button>
+      <button class="btn primary" type="button" id="savePersonaBtn">Save &amp; Activate</button>
+    </div>
+  </dialog>
+
+  <!-- CAST & PFP MODAL -->
+  <dialog id="castDialog">
+    <h2>Story Cast &amp; PFPs</h2>
+    <p class="muted">Customize profile pictures, narrator identity, or switch persona mid-story.</p>
+    <div class="pfp-row">
+      <div>
+        <label class="field-label">Story / World PFP</label>
+        <div class="pfp-picker-box">
+          <div class="avatar" id="editWorldPfpPreview">W</div>
+          <button class="btn" type="button" id="editPickWorldPfpBtn">Upload</button>
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Narrator / Character PFP</label>
+        <div class="pfp-picker-box">
+          <div class="avatar round" id="editNarratorPfpPreview">N</div>
+          <button class="btn" type="button" id="editPickNarratorPfpBtn">Upload</button>
+        </div>
+      </div>
+    </div>
+
+    <label class="field-label">Story Name</label>
+    <input class="input" id="editStoryName" />
+    <label class="field-label">Narrator / Lead Character Name</label>
+    <input class="input" id="editNarratorName" />
+    <label class="field-label">Persona Used in This Story</label>
+    <select class="select" id="editStoryPersonaSelect"></select>
+    <label class="field-label">Situation</label>
+    <textarea class="textarea" id="editStorySituation" rows="3"></textarea>
+    <label class="field-label">Extra World Rules</label>
+    <textarea class="textarea" id="editStoryRules" rows="2"></textarea>
+
+    <div class="modal-actions">
+      <button class="btn" type="button" id="cancelCastBtn">Cancel</button>
+      <button class="btn primary" type="button" id="saveCastBtn">Save Changes</button>
+    </div>
+  </dialog>
+
+  <!-- SETTINGS MODAL -->
+  <dialog id="settingsDialog">
+    <h2>AI &amp; Memory Engine Settings</h2>
+    <p class="muted">Connected directly to your local Ollama models. Zero API fees, zero credits.</p>
+    <label class="field-label">API Endpoint</label>
+    <input class="input" id="setEndpoint" />
+    <label class="field-label">Model ID</label>
+    <input class="input" id="setModel" />
+    <label class="field-label">Creativity / Temperature (<span id="tempVal">0.85</span>)</label>
+    <input type="range" id="setTemp" min="0.2" max="1.3" step="0.05" style="width:100%;" />
+    <label class="field-label">Optional API Key (OpenRouter / Cloud — held in RAM only)</label>
+    <input class="input" id="setApiKey" type="password" placeholder="Leave blank for local Ollama" />
+    <label style="display:flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer;">
+      <input type="checkbox" id="setAutoExtract" />
+      <span>Automatically extract episodic events, abilities &amp; relationships into Memory Vault</span>
+    </label>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="cancelSettingsBtn">Cancel</button>
+      <button class="btn primary" type="button" id="saveSettingsBtn">Save Settings</button>
+    </div>
+  </dialog>
+
+  <!-- MOTHER PFP MODAL -->
+  <dialog id="motherPfpDialog">
+    <h2 id="motherPfpTitle">Set Character PFP</h2>
+    <p class="muted">Upload an image from your PC, or open Web Search, copy any image link, and paste it below.</p>
+    <div class="pfp-picker-box" style="margin-top:12px;">
+      <div class="avatar lg round" id="motherPfpPreview">M</div>
+      <div style="display:flex;flex-direction:column;gap:8px;flex:1;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn primary" type="button" id="motherOpenGoogleBtn">Search Images</button>
+          <button class="btn" type="button" id="motherUploadPfpBtn">Upload File</button>
+        </div>
+      </div>
+    </div>
+    <label class="field-label">Or Paste Image URL</label>
+    <input class="input" id="motherPfpUrlInput" placeholder="https://..." />
+    <div class="modal-actions">
+      <button class="btn" type="button" id="cancelMotherPfpBtn">Cancel</button>
+      <button class="btn primary" type="button" id="saveMotherPfpUrlBtn">Save PFP</button>
+    </div>
+  </dialog>
+
+  <!-- EDIT MESSAGE MODAL -->
+  <dialog id="editMsgDialog">
+    <h2>Edit Message</h2>
+    <textarea class="textarea" id="editMsgTextarea" rows="8"></textarea>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="cancelEditMsgBtn">Cancel</button>
+      <button class="btn primary" type="button" id="saveEditMsgBtn">Save Message</button>
+    </div>
+  </dialog>
+
+  <dialog id="birthdayGateDialog">
+    <h2>What is your birthday?</h2>
+    <p class="muted" style="margin: 0 0 14px; font-size: 0.9rem;">Enter your date of birth to set content filtering for this session.</p>
+    <input class="input" type="date" id="birthdayGateInput" style="width: 100%; margin-bottom: 14px;" />
+    <div id="birthdayGateError" class="muted" style="color: #f87171; font-size: 0.85rem; margin-bottom: 10px; display: none;"></div>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" id="submitBirthdayGateBtn">Continue</button>
+    </div>
+  </dialog>
+
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile Navigation">
+    <button class="mobile-tab-btn active" id="mNavExplore" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+      <span>Explore</span>
+    </button>
+    <button class="mobile-tab-btn" id="mNavChats" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>Stories</span>
+    </button>
+    <button class="mobile-tab-btn" id="mNavCreate" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <span>Create</span>
+    </button>
+    <button class="mobile-tab-btn" id="mNavPersonas" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>Personas</span>
+    </button>
+    <button class="mobile-tab-btn" id="mNavSettings" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <script src="mobile-catalog.js"></script>
+  <script src="mobile-bridge.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

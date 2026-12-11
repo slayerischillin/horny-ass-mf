@@ -1,0 +1,138 @@
+function normalizeBaseUrl(endpoint) {
+  return String(endpoint || 'http://127.0.0.1:11434/v1').trim().replace(/\/+$/, '');
+}
+
+function getOllamaRoot(endpoint) {
+  const base = normalizeBaseUrl(endpoint);
+  return base.replace(/\/v1$/i, '');
+}
+
+async function checkOllamaStatus(endpoint) {
+  const root = getOllamaRoot(endpoint);
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch(`${root}/api/tags`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) {
+      return { online: false, models: [], error: `HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const models = Array.isArray(data.models)
+      ? data.models.map((m) => ({
+          name: m.name || m.model,
+          size: m.size || 0,
+          parameterSize: m.details?.parameter_size || '',
+          quantization: m.details?.quantization_level || ''
+        }))
+      : [];
+    return { online: true, models, error: null };
+  } catch (err) {
+    return { online: false, models: [], error: err.message || 'Ollama offline' };
+  }
+}
+
+async function streamChat({ endpoint, model, apiKey, messages, temperature = 0.85, onToken, onThinking, signal }) {
+  const base = normalizeBaseUrl(endpoint);
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey && apiKey.trim()) {
+    headers.Authorization = `Bearer ${apiKey.trim()}`;
+  }
+
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({
+      model: model || 'qwen2.5:7b',
+      messages,
+      temperature,
+      stream: true
+    })
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Model API error (HTTP ${res.status}): ${text.slice(0, 300) || res.statusText}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let fullText = '';
+  let thinkingText = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || '';
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || !line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (payload === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(payload);
+        const choice = parsed?.choices?.[0];
+        const reasoning = choice?.delta?.reasoning ?? choice?.delta?.thinking ?? '';
+        if (reasoning) {
+          thinkingText += reasoning;
+          if (onThinking) onThinking(reasoning, thinkingText);
+        }
+        const delta = choice?.delta?.content ?? choice?.message?.content ?? '';
+        if (delta) {
+          fullText += delta;
+          if (onToken) onToken(delta, fullText);
+        }
+      } catch {
+        // Ignore partial SSE chunk parse edge cases
+      }
+    }
+  }
+
+  if (!fullText.trim()) {
+    throw new Error('The AI model returned an empty response.');
+  }
+  return fullText;
+}
+
+async function completeChat({ endpoint, model, apiKey, messages, temperature = 0.2 }) {
+  const base = normalizeBaseUrl(endpoint);
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey && apiKey.trim()) {
+    headers.Authorization = `Bearer ${apiKey.trim()}`;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  try {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model || 'qwen2.5:7b',
+        messages,
+        temperature,
+        stream: false
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content || '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = {
+  checkOllamaStatus,
+  streamChat,
+  completeChat
+};

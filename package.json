@@ -1,0 +1,38 @@
+{
+  "name": "arcforge-worlds",
+  "version": "1.0.0",
+  "description": "Arcforge Worlds - Local AI Anime RPG & Character Roleplay Desktop App",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --win portable --x64",
+    "build:mobile-catalog": "node -e \"const fs=require('fs'); const {WORLDS}=require('./electron/worlds'); const {ALL_CHARACTERS, hydrateCharacter}=require('./electron/characterUniverse'); const chars=ALL_CHARACTERS.map(c=>hydrateCharacter(c,{},null)); fs.writeFileSync('src/mobile-catalog.js', 'window.__ARCFORGE_CATALOG__=' + JSON.stringify({worlds:WORLDS, characters:chars}) + ';\\n');\""
+  },
+  "build": {
+    "appId": "com.arcforge.worlds",
+    "productName": "Arcforge Worlds",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        "portable",
+        "dir"
+      ]
+    },
+    "portable": {
+      "artifactName": "Arcforge-Worlds-Desktop.exe"
+    }
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8"
+  }
+}
