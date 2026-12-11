@@ -1426,8 +1426,17 @@ function setMediaPortrait(mediaEl, imgUrl, initials, accent) {
   visual.replaceChildren();
   if (imgUrl) {
     const img = document.createElement('img');
+    img.referrerPolicy = 'no-referrer';
     img.src = imgUrl;
     img.alt = initials || 'Portrait';
+    img.onerror = () => {
+      visual.replaceChildren();
+      const fb = document.createElement('div');
+      fb.className = 'swerve-card-fallback';
+      fb.style.background = `linear-gradient(145deg, ${accent || '#f06e4f'}55, #14141b 85%)`;
+      fb.textContent = initials || 'M';
+      visual.appendChild(fb);
+    };
     visual.appendChild(img);
   } else {
     const fb = document.createElement('div');
@@ -2589,25 +2598,29 @@ function initMobileNav() {
 }
 
 function setSplashProgress(pct, label) {
+  const cleanPct = Math.max(5, Math.min(100, Math.round(pct)));
   const fill = document.getElementById('splashBarFill');
   const txt = document.getElementById('splashStatus');
-  if (fill) fill.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+  const pctEl = document.getElementById('splashPct');
+  if (fill) fill.style.width = `${cleanPct}%`;
+  if (pctEl) pctEl.textContent = `${cleanPct}%`;
   if (txt && label) txt.textContent = label;
 }
 
 function hideSplashScreen() {
   const splash = document.getElementById('appSplashScreen');
   if (!splash) return;
-  setSplashProgress(100, 'Ready');
+  setSplashProgress(100, 'All portraits ready');
   setTimeout(() => {
     splash.classList.add('is-done');
-  }, 160);
+  }, 240);
 }
 
 function preloadImageUrl(url) {
   return new Promise((resolve) => {
     if (!url) return resolve();
     const img = new Image();
+    img.referrerPolicy = 'no-referrer';
     const done = () => resolve();
     img.onload = done;
     img.onerror = done;
@@ -2656,15 +2669,15 @@ async function preloadItemsPortraits(items, onProgress = null, maxWaitMs = 6000)
 
 async function preloadInitialPortraits() {
   const items = state.motherItems.slice(0, 36);
-  const minDelay = new Promise((resolve) => setTimeout(resolve, 900));
+  const minDelay = new Promise((resolve) => setTimeout(resolve, 1400));
   await Promise.all([
     minDelay,
     preloadItemsPortraits(items, (doneCount, total) => {
       setSplashProgress(
-        35 + Math.round((doneCount / total) * 62),
+        35 + Math.round((doneCount / total) * 63),
         `Loading portraits (${doneCount}/${total})…`
       );
-    }, 6500)
+    }, 8500)
   ]);
 }
 

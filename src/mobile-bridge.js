@@ -562,21 +562,49 @@
       if (store.motherPortraits?.[id]) return store.motherPortraits[id];
       const m = ALL_CHARACTERS.find((x) => x.id === id);
       if (!m) return '';
-      const q = m.searchName || m.name;
+      const q = String(m.searchName || m.name || '')
+        .replace(/\s+(Overwatch|Valorant|Honkai|ZZZ|Elden Ring|MK|KOF|DOA|FF7|FFX|Mario|Arcane|Hazbin|Helluva|Hollow Knight|Celeste|DDLC|Darkstalkers|Genshin|Azur Lane|Murder Drones|Cyberpunk|Avatar|Steven Universe|RoR|Norse)$/i, '')
+        .trim();
       let url = '';
-      if (m.category === 'Anime') {
+
+      const fandomMap = {
+        'Bleach': 'bleach.fandom.com',
+        'Demon Slayer': 'kimetsu-no-yaiba.fandom.com',
+        'Naruto': 'naruto.fandom.com',
+        'Boruto': 'naruto.fandom.com',
+        'One Piece': 'onepiece.fandom.com',
+        'Dandadan': 'dandadan.fandom.com',
+        'Jujutsu Kaisen': 'jujutsu-kaisen.fandom.com',
+        'Chainsaw Man': 'chainsaw-man.fandom.com',
+        'My Hero Academia': 'myheroacademia.fandom.com',
+        'Dragon Ball': 'dragonball.fandom.com',
+        'Fairy Tail & Black Clover': 'fairytail.fandom.com'
+      };
+      const fDom = fandomMap[m.universe];
+      if (fDom) {
+        try {
+          const r = await fetch(`https://${fDom}/api.php?action=query&titles=${encodeURIComponent(q)}&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=500&origin=*&format=json`);
+          if (r.ok) {
+            const j = await r.json();
+            const p = Object.values(j?.query?.pages || {})[0];
+            if (p?.thumbnail?.source && !p.thumbnail.source.includes('Site-logo')) url = p.thumbnail.source;
+          }
+        } catch {}
+      }
+
+      if (!url && (m.category === 'Anime' || m.category === 'Gaming')) {
         try {
           const r = await fetch('https://graphql.anilist.co', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              query: 'query($s:String){Character(search:$s){image{large}}}',
+              query: 'query($s:String){Page(perPage:1){characters(search:$s){image{large}}}}',
               variables: { s: q }
             })
           });
           if (r.ok) {
             const j = await r.json();
-            const img = j?.data?.Character?.image?.large || '';
+            const img = j?.data?.Page?.characters?.[0]?.image?.large || '';
             if (img && !img.includes('default.jpg')) url = img;
           }
         } catch {}
@@ -596,7 +624,7 @@
           const r = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=3`);
           if (r.ok) {
             const j = await r.json();
-            const target = String(q).trim().toLowerCase();
+            const target = q.toLowerCase();
             const match = (j?.data || []).find((a) => String(a.name || '').trim().toLowerCase() === target);
             const pic = match?.picture_xl || match?.picture_big || '';
             if (pic && !pic.includes('artist//')) url = pic;
@@ -606,13 +634,30 @@
       if (!url) {
         try {
           const r = await fetch(
-            `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=600&origin=*&format=json`
+            `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=500&origin=*&format=json`
           );
           if (r.ok) {
             const j = await r.json();
             const pages = Object.values(j?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
             for (const p of pages) {
               if (p?.thumbnail?.source) { url = p.thumbnail.source; break; }
+            }
+          }
+        } catch {}
+      }
+      if (!url) {
+        try {
+          const r = await fetch(
+            `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&gsrlimit=3&prop=imageinfo&iiprop=url|mime&iiurlwidth=500&origin=*&format=json`
+          );
+          if (r.ok) {
+            const j = await r.json();
+            for (const p of Object.values(j?.query?.pages || {})) {
+              const info = p?.imageinfo?.[0];
+              if (info?.thumburl && (!info.mime || info.mime.startsWith('image/'))) {
+                url = info.thumburl;
+                break;
+              }
             }
           }
         } catch {}
