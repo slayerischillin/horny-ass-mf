@@ -16,11 +16,15 @@
 </head>
 <body>
   <div class="app-splash" id="appSplashScreen" aria-live="polite">
+    <canvas class="splash-particles" id="splashParticles"></canvas>
     <div class="splash-aurora splash-aurora-1"></div>
     <div class="splash-aurora splash-aurora-2"></div>
     <div class="splash-card">
+      <div class="splash-sheen"></div>
       <div class="splash-emblem-wrap">
+        <div class="splash-ripple"></div>
         <div class="splash-orbit"></div>
+        <div class="splash-orbit-inner"></div>
         <div class="splash-logo">A</div>
       </div>
       <div class="splash-badge">UNFILTERED AI ENGINE</div>
@@ -32,8 +36,8 @@
         <img src="assets/mothers/nicki-minaj.jpg" alt="" />
       </div>
       <div class="splash-meta-row">
-        <span class="splash-sub" id="splashStatus">Syncing character portraits…</span>
-        <span class="splash-pct" id="splashPct">18%</span>
+        <span class="splash-sub" id="splashStatus">Initializing 899 characters…</span>
+        <span class="splash-pct" id="splashPct">0%</span>
       </div>
       <div class="splash-bar"><div class="splash-bar-fill" id="splashBarFill"></div></div>
     </div>

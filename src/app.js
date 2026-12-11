@@ -2597,23 +2597,86 @@ function initMobileNav() {
   if (mSettings) mSettings.addEventListener('click', () => { setMobileDrawer(false); $('openSettingsBtn')?.click(); });
 }
 
+let splashTargetPct = 10;
+let splashCurrentPct = 0;
+let splashParticleRaf = null;
+let splashPctRaf = null;
+
+function startSplashEffects() {
+  const canvas = document.getElementById('splashParticles');
+  if (canvas && !splashParticleRaf) {
+    const ctx = canvas.getContext('2d');
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+    const sparks = Array.from({ length: 42 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: 1.2 + Math.random() * 2.4,
+      vy: 0.45 + Math.random() * 1.15,
+      vx: (Math.random() - 0.5) * 0.4,
+      a: 0.25 + Math.random() * 0.65,
+      c: Math.random() > 0.45 ? '240,110,79' : '217,70,239'
+    }));
+    const tick = () => {
+      const splash = document.getElementById('appSplashScreen');
+      if (!splash || splash.classList.contains('is-done')) {
+        splashParticleRaf = null;
+        return;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const s of sparks) {
+        s.y -= s.vy;
+        s.x += s.vx;
+        if (s.y < -10) { s.y = canvas.height + 10; s.x = Math.random() * canvas.width; }
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${s.c},${s.a})`;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = `rgba(${s.c},0.85)`;
+        ctx.fill();
+      }
+      splashParticleRaf = requestAnimationFrame(tick);
+    };
+    splashParticleRaf = requestAnimationFrame(tick);
+  }
+  if (!splashPctRaf) {
+    const stepPct = () => {
+      const splash = document.getElementById('appSplashScreen');
+      if (!splash || splash.classList.contains('is-done')) {
+        splashPctRaf = null;
+        return;
+      }
+      if (splashCurrentPct < splashTargetPct) {
+        splashCurrentPct += Math.max(0.8, (splashTargetPct - splashCurrentPct) * 0.14);
+        if (splashTargetPct - splashCurrentPct < 0.6) splashCurrentPct = splashTargetPct;
+        const val = Math.min(100, Math.round(splashCurrentPct));
+        const fill = document.getElementById('splashBarFill');
+        const pctEl = document.getElementById('splashPct');
+        if (fill) fill.style.width = `${val}%`;
+        if (pctEl) pctEl.textContent = `${val}%`;
+      }
+      splashPctRaf = requestAnimationFrame(stepPct);
+    };
+    splashPctRaf = requestAnimationFrame(stepPct);
+  }
+}
+
 function setSplashProgress(pct, label) {
-  const cleanPct = Math.max(5, Math.min(100, Math.round(pct)));
-  const fill = document.getElementById('splashBarFill');
+  splashTargetPct = Math.max(splashTargetPct, Math.min(100, Math.round(pct)));
   const txt = document.getElementById('splashStatus');
-  const pctEl = document.getElementById('splashPct');
-  if (fill) fill.style.width = `${cleanPct}%`;
-  if (pctEl) pctEl.textContent = `${cleanPct}%`;
   if (txt && label) txt.textContent = label;
 }
 
 function hideSplashScreen() {
   const splash = document.getElementById('appSplashScreen');
   if (!splash) return;
-  setSplashProgress(100, 'All portraits ready');
+  setSplashProgress(100, 'Ready — All portraits loaded');
   setTimeout(() => {
     splash.classList.add('is-done');
-  }, 240);
+  }, 380);
 }
 
 function preloadImageUrl(url) {
@@ -2669,7 +2732,7 @@ async function preloadItemsPortraits(items, onProgress = null, maxWaitMs = 6000)
 
 async function preloadInitialPortraits() {
   const items = state.motherItems.slice(0, 36);
-  const minDelay = new Promise((resolve) => setTimeout(resolve, 1400));
+  const minDelay = new Promise((resolve) => setTimeout(resolve, 2100));
   await Promise.all([
     minDelay,
     preloadItemsPortraits(items, (doneCount, total) => {
@@ -2716,6 +2779,7 @@ async function preloadAllCatalogBackground() {
 }
 
 // Boot
+startSplashEffects();
 setSplashProgress(18, 'Connecting to engine…');
 window.arcforge.init().then(async ({ store, worlds, mothersCount, ollama }) => {
   state.store = store;
