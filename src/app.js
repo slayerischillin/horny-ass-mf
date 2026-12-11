@@ -1559,13 +1559,19 @@ async function fetchPortraitGalleryOptions(m) {
 
 async function applyPickedMotherPortrait(m, crestEl, imageUrl) {
   let url = imageUrl;
-  if (!m.isCustomChat) {
+  if (!m.isCustomChat && !m.isDraftCreate) {
     url = await window.arcforge.setMotherPortrait({ motherId: m.id, mode: 'url', imageUrl }) || imageUrl;
   }
   if (!url) return;
   m.avatar = url;
   const initials = m.name.split(' ').slice(0, 2).map((s) => s[0] || '').join('').toUpperCase();
   renderAvatar($('motherPfpPreview'), url, initials);
+  if (m.isDraftCreate || $('createDialog')?.open) {
+    state.draftNarratorPfp = url;
+    state.draftWorldPfp = url;
+    if ($('createNarratorPfpPreview')) renderAvatar($('createNarratorPfpPreview'), url, initials);
+    if ($('createWorldPfpPreview')) renderAvatar($('createWorldPfpPreview'), url, initials);
+  }
   if (crestEl) setMediaPortrait(crestEl, url, initials, m.accent);
   document.querySelectorAll(`.swerve-card[data-mother-id="${m.id}"] .swerve-card-media`).forEach((el) => {
     setMediaPortrait(el, url, initials, m.accent);
@@ -1686,9 +1692,12 @@ function buildSwerveMotherCard(m, idx = 0) {
     .join('')
     .toUpperCase();
 
+  const tierClass = m.isMature ? 'mature' : 'standard';
+  const tierLabel = m.isMature ? 'Mature' : 'Standard';
+
   card.innerHTML = `
     <div class="swerve-card-media">
-      <button class="mobile-card-pfp" type="button" data-act="mpfp" aria-label="Change PFP">PFP</button>
+      <span class="card-tier-badge ${tierClass}">${tierLabel}</span>
       <div class="swerve-card-scrim"></div>
     </div>
     <div class="swerve-card-info">
@@ -1704,7 +1713,7 @@ function buildSwerveMotherCard(m, idx = 0) {
       <div class="swerve-preview-head">
         <span class="swerve-preview-universe">${escapeHtml(m.universe)}</span>
         <div class="swerve-preview-tools">
-          <button class="swerve-icon-pill" type="button" data-act="pfp" title="Upload or paste PFP">PFP</button>
+          <span class="card-tier-pill ${tierClass}">${tierLabel}</span>
           <button class="swerve-icon-pill" type="button" data-act="google" title="Search Web Images">Web</button>
         </div>
       </div>
@@ -1723,17 +1732,6 @@ function buildSwerveMotherCard(m, idx = 0) {
     motherObserver.observe(card);
   }
 
-  card.querySelector('[data-act="pfp"]').onclick = (e) => {
-    e.stopPropagation();
-    openMotherPfpModal(m, mediaEl);
-  };
-  const mpfp = card.querySelector('[data-act="mpfp"]');
-  if (mpfp) {
-    mpfp.onclick = (e) => {
-      e.stopPropagation();
-      openMotherPfpModal(m, mediaEl);
-    };
-  }
   card.querySelector('[data-act="google"]').onclick = (e) => {
     e.stopPropagation();
     window.arcforge.openGoogleImages(`${m.name} ${m.universe}`);
@@ -1828,7 +1826,22 @@ function renderExploreCharacters() {
   $('loadMoreMothersBtn').hidden = state.motherItems.length >= state.motherTotalMatched;
 }
 
-$('loadMoreMothersBtn').onclick = () => loadExploreCharacters(false, false);
+$('loadMoreMothersBtn').onclick = async () => {
+  const btn = $('loadMoreMothersBtn');
+  const prevCount = state.motherItems.length;
+  btn.disabled = true;
+  btn.textContent = 'Loading more…';
+  try {
+    await loadExploreCharacters(false, false);
+    const added = state.motherItems.slice(prevCount);
+    await preloadItemsPortraits(added, (done, total) => {
+      btn.textContent = `Loading portraits (${done}/${total})…`;
+    }, 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Load More';
+  }
+};
 
 let exploreSearchTimer = null;
 $('worldSearchInput').addEventListener('input', (e) => {
@@ -2513,6 +2526,27 @@ function initMobileNav() {
     });
   }
 
+  if ($('createPickGalleryPfpBtn')) {
+    $('createPickGalleryPfpBtn').onclick = async () => {
+      const charName = ($('createNarratorName')?.value || $('createName')?.value || '').trim();
+      if (!charName) return alert('Enter a character name first.');
+      let match = state.motherItems.find((x) => (x.name || '').toLowerCase() === charName.toLowerCase());
+      if (!match) {
+        const res = await window.arcforge.queryMothers({ search: charName, limit: 12 }).catch(() => null);
+        match = (res?.items || []).find((x) => (x.name || '').toLowerCase() === charName.toLowerCase());
+      }
+      const target = match || {
+        id: 'draft_narrator',
+        name: charName,
+        universe: getWorld(state.selectedWorldId)?.name || '',
+        category: 'All',
+        avatar: state.draftNarratorPfp || '',
+        isDraftCreate: true
+      };
+      openMotherPfpModal(target, null);
+    };
+  }
+
   const chatAv = document.getElementById('chatWorldAvatar');
   if (chatAv) {
     chatAv.style.cursor = 'pointer';
@@ -2582,12 +2616,10 @@ function preloadImageUrl(url) {
   });
 }
 
-async function preloadInitialPortraits() {
-  const items = state.motherItems.slice(0, 36);
-  if (items.length === 0) return;
+async function preloadItemsPortraits(items, onProgress = null, maxWaitMs = 6000) {
+  if (!items || items.length === 0) return;
   let doneCount = 0;
   const total = items.length;
-  const minDelay = new Promise((resolve) => setTimeout(resolve, 900));
 
   const runWorker = async (m) => {
     try {
@@ -2607,23 +2639,67 @@ async function preloadInitialPortraits() {
       if (url) await preloadImageUrl(url);
     } catch {}
     doneCount += 1;
-    setSplashProgress(
-      35 + Math.round((doneCount / total) * 62),
-      `Loading portraits (${doneCount}/${total})…`
-    );
+    if (onProgress) onProgress(doneCount, total);
   };
 
-  // Run with 8 concurrent workers so all 36 cards finish cleanly
   const queue = [...items];
-  const workers = Array.from({ length: 8 }, async () => {
+  const workers = Array.from({ length: 10 }, async () => {
     while (queue.length > 0) {
       const item = queue.shift();
       if (item) await runWorker(item);
     }
   });
 
-  const capTimeout = new Promise((resolve) => setTimeout(resolve, 6500));
-  await Promise.all([minDelay, Promise.race([Promise.all(workers), capTimeout])]);
+  const capTimeout = new Promise((resolve) => setTimeout(resolve, maxWaitMs));
+  await Promise.race([Promise.all(workers), capTimeout]);
+}
+
+async function preloadInitialPortraits() {
+  const items = state.motherItems.slice(0, 36);
+  const minDelay = new Promise((resolve) => setTimeout(resolve, 900));
+  await Promise.all([
+    minDelay,
+    preloadItemsPortraits(items, (doneCount, total) => {
+      setSplashProgress(
+        35 + Math.round((doneCount / total) * 62),
+        `Loading portraits (${doneCount}/${total})…`
+      );
+    }, 6500)
+  ]);
+}
+
+async function preloadAllCatalogBackground() {
+  try {
+    const res = await window.arcforge.queryMothers({ limit: 120, offset: 0, random: false });
+    const total = res?.totalCatalog || 900;
+    const allPending = [];
+    for (let off = 0; off < total; off += 120) {
+      const page = await window.arcforge.queryMothers({ limit: 120, offset: off, random: false });
+      for (const m of (page?.items || [])) {
+        if (m.portraitPending) allPending.push(m);
+      }
+    }
+    const workers = Array.from({ length: 4 }, async () => {
+      while (allPending.length > 0) {
+        const m = allPending.shift();
+        if (!m) break;
+        try {
+          const url = await window.arcforge.resolveMotherPortrait(m.id);
+          if (url) {
+            m.avatar = url;
+            m.portraitPending = false;
+            const card = document.querySelector(`.swerve-card[data-mother-id="${m.id}"] .swerve-card-media`);
+            if (card) {
+              const initials = m.name.split(' ').slice(0, 2).map((s) => s[0] || '').join('').toUpperCase();
+              setMediaPortrait(card, url, initials, m.accent);
+            }
+          }
+        } catch {}
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    });
+    await Promise.all(workers);
+  } catch {}
 }
 
 // Boot
@@ -2643,6 +2719,7 @@ window.arcforge.init().then(async ({ store, worlds, mothersCount, ollama }) => {
   await preloadInitialPortraits();
   hideSplashScreen();
   initBirthdayGate(store);
+  setTimeout(() => { preloadAllCatalogBackground(); }, 600);
 }).catch((err) => {
   hideSplashScreen();
   showError(err.message || 'Failed to initialize Arcforge Worlds.');

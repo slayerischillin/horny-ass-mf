@@ -211,7 +211,10 @@ const SERIES_CATALOG = [
     'Lust', 'Izumi Curtis', 'Biscuit Krueger', 'Machi Komacine', 'Shizuku Murasaki',
     'Neferpitou', 'Pakunoda', 'Android 21', 'Hestia', 'Ais Wallenstein',
     'Freya', 'Ryu Lion', 'Haruhime', 'Nana Osaki', 'Yuno Gasai',
-    'Rikka Takanashi', 'Holo', 'Chise Hatori', 'Vivy'
+    'Rikka Takanashi', 'Holo', 'Chise Hatori', 'Vivy',
+    'Lisa Lisa', 'Hermes Costello', 'Foo Fighters', 'Brunhilde', 'Aphrodite RoR',
+    'Takao Azur Lane', 'Atago Azur Lane', 'Belfast Azur Lane', 'St. Louis Azur Lane',
+    'Bremerton Azur Lane', 'Taihou Azur Lane', 'Enterprise Azur Lane', 'New Jersey Azur Lane'
   ]],
 
   // MUSIC & CELEBRITIES (worldId: 'custom')
@@ -285,9 +288,14 @@ const SERIES_CATALOG = [
     'Raiden Shogun', 'Yae Miko', 'Hu Tao', 'Ganyu', 'Keqing',
     'Arlecchino', 'Furina', 'Navia', 'Clorinde', 'Shenhe',
     'Eula', 'Jean Gunnhildr', 'Lisa Minci', 'Beidou', 'Ningguang',
+    'Yelan', 'Rosaria', 'Xianyun', 'Dehya', 'Candace Genshin',
     'Kafka Honkai', 'Black Swan', 'Acheron', 'Jingliu', 'Himeko',
+    'Jade Honkai', 'Natasha Honkai', 'Feixiao', 'Lingsha',
     'March 7th', 'Bronya Rand', 'Seele', 'Ruan Mei', 'Firefly',
     'Ellen Joe', 'Zhu Yuan', 'Jane Doe ZZZ', 'Nicole Demara', 'Miyabi',
+    'Tsukishiro Yanagi', 'Grace Howard', 'Rina ZZZ', 'Astra Yao', 'Evelyn Chevalier', 'Burnice White', 'Caesar King',
+    'Scarlet FF7', 'Jessie Rasberry', 'Lulu FFX', 'Samira', 'Camille', 'Ana Amari', 'Moira Overwatch',
+    'Kyoko Kirigiri', 'Junko Enoshima', 'Miu Iruma', 'Maki Harukawa', 'Kaede Akamatsu',
     'Makoto Niijima', 'Ann Takamaki', 'Futaba Sakura', 'Haru Okumura', 'Takemi Tae',
     'Kawakami Sadayo', 'Mitsuru Kirijo', 'Aigis', 'Yukari Takeba', 'Cortana',
     'Chell', 'GLaDOS', 'Monika DDLC', 'Rouge the Bat', 'Blaze the Cat',

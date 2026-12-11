@@ -1,5 +1,9 @@
 const { MOTHERS } = require('./mothers');
 const { containsBannedContent } = require('./banList');
+let PORTRAIT_SEEDS = {};
+try {
+  PORTRAIT_SEEDS = require('./portraitSeeds.json');
+} catch {}
 
 function pickPortraitAsset(c) {
   const hash = Array.from(String(c.id || c.name)).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
@@ -16,6 +20,17 @@ function pickPortraitAsset(c) {
   return `assets/portraits/${all[hash % all.length]}`;
 }
 
+const MINOR_SAFEGUARD_RE = /\b(boruto|sarada|himawari|sumire|tanjiro|nezuko|kanao|ochaco|izuku|bakugo|momo yaoyorozu|kyoka jiro|mina ashido|nejire|maki zenin|nobara|megumi|yuji itadori|yuta okkotsu|toshiro|momo hinamori|rukia|orihime|hanabi|moegi|momo ayase|aira shiratori|vamola|rikka takanashi|anya|ellie williams|x-23|moana|kim possible|uzi doorman|pomni|millie bobby|xochitl|isabela merced|rachel zegler|power|kobeni|asa mitaka|hinata hyuga|sakura haruno|ino yamanaka|tenten|carrot|rebecca|kaya|futaba|ann takamaki|makoto niijima|haru okumura|yukari takeba|gwen stacy|batgirl|terra|america chavez|ms\. marvel|astrid hofferson|marceline|flame princess|katara|toph|azula|ty lee|mai avatar)\b/i;
+
+const MATURE_ADULT_RE = /\b(yoruichi|midnight|nemuri|rangiku|unohana|nelliel|harribel|bambietta|candice|kukaku|masaki|kanae|hikifune|senjumaru|tsunade|mei terumi|kushina|mikoto|kurenai|anko|samui|konan|nami|nico robin|boa hancock|yamato|stussy|black maria|reiju|shakuyaku|smoothie|hiyori|seiko ayase|reiko kashima|mirko|mt\. lady|lady nagant|star and stripe|inko|mitsuki bakugo|rei todoroki|fuyumi|nana shimura|makima|himeno|quanxi|mei mei|yuki tsukumo|utahime|shoko|bulma|android 18|chi-chi|vados|towa|erza|mirajane|irene belserion|vanessa enoteca|mereoleona|yor forger|fubuki|esdeath|albedo|priscilla|rias gremory|akeno|faye valentine|revy|balalaika|roberta|motoko|misato|scathach|tamamo|lisa lisa|brunhilde|atago|takao|belfast|st\. louis|bremerton|taihou|new jersey|lady dimitrescu|ada wong|jill valentine|tifa|scarlet ff7|jessie rasberry|lulu ffx|2b|a2|bayonetta|chun-li|cammy|mai shiranui|morrigan|yennefer|triss|shadowheart|karlach|minthara|malenia|ahri|evelynn|miss fortune|samira|camille|widowmaker|mercy|raiden shogun|yae miko|shenhe|yelan|rosaria|eula|lisa minci|beidou|ningguang|xianyun|dehya|kafka|black swan|acheron|himeko|jade|natasha|feixiao|zhu yuan|jane doe|tsukishiro yanagi|grace howard|rina zzz|astra yao|evelyn chevalier|burnice|caesar king|camilla|wonder woman|catwoman|harley quinn|poison ivy|power girl|zatanna|black canary|talia al ghul|black widow|scarlet witch|emma frost|psylocke|mystique|she-hulk|hela|susan storm|helen parr|elastigirl|mirage|jessica rabbit|chel|aunt cass|verosika|lilith morningstar|loona|kim kardashian|becky g|nicki minaj|ally lotti|rihanna|beyonce|cardi b|megan thee stallion|doja cat|sza|dua lipa|sabrina carpenter|karol g|ice spice|tyla|latto|shakira|jennifer lopez|anitta|sydney sweeney|margot robbie|scarlett johansson|ana de armas|salma hayek|sofia vergara|monica bellucci|megan fox|adriana lima|irina shayk|kendall jenner|kylie jenner|khloe|kourtney|aphrodite|hera|medusa|cleopatra|morgan le fay|freya)\b/i;
+
+function isMatureCharacter(c) {
+  const hay = `${c?.name || ''} ${c?.searchName || ''} ${c?.universe || ''}`;
+  if (MINOR_SAFEGUARD_RE.test(hay)) return false;
+  if (c?.category === 'Music & Celebs') return true;
+  return MATURE_ADULT_RE.test(hay);
+}
+
 function buildAllCharacters() {
   const all = [];
   const seenNames = new Set();
@@ -25,11 +40,14 @@ function buildAllCharacters() {
     const key = m.name.toLowerCase();
     if (seenNames.has(key)) continue;
     seenNames.add(key);
+    const mature = isMatureCharacter(m);
     all.push({
       ...m,
       isCurated: true,
-      role: m.role || 'Mother',
-      searchBlob: `${m.name} ${m.title} ${m.universe} ${m.category} ${m.vibe}`.toLowerCase()
+      isMature: mature,
+      tier: mature ? 'Mature' : 'Standard',
+      role: m.role || 'Character',
+      searchBlob: `${m.name} ${m.title} ${m.universe} ${m.category} ${m.vibe} ${mature ? 'mature' : 'standard'}`.toLowerCase()
     });
   }
 
@@ -40,7 +58,7 @@ const ALL_CHARACTERS = buildAllCharacters();
 
 function hydrateCharacter(c, customPortraits = {}, cachedLookupFn = null) {
   const custom = customPortraits[c.id];
-  const cached = custom || c.defaultAvatar || (cachedLookupFn ? cachedLookupFn(c.id) : '');
+  const cached = custom || c.defaultAvatar || PORTRAIT_SEEDS[c.id] || (cachedLookupFn ? cachedLookupFn(c.id) : '');
   const fallbackAsset = pickPortraitAsset(c);
 
   return {
@@ -52,6 +70,8 @@ function hydrateCharacter(c, customPortraits = {}, cachedLookupFn = null) {
     worldId: c.worldId,
     category: c.category,
     role: c.role,
+    isMature: Boolean(c.isMature),
+    tier: c.tier || (c.isMature ? 'Mature' : 'Standard'),
     accent: c.accent,
     vibe: c.vibe,
     situation: c.situation,
@@ -87,7 +107,9 @@ function editDist(a, b) {
 
 function searchCharacters(pool, rawQuery, cat = 'All') {
   const q = normText(rawQuery);
-  const byCat = cat && cat !== 'All' ? pool.filter((m) => m.category === cat) : pool;
+  const byCat = cat === 'Mature'
+    ? pool.filter((m) => Boolean(m.isMature))
+    : (cat && cat !== 'All' ? pool.filter((m) => m.category === cat) : pool);
   if (!q) return byCat;
 
   const tokens = q.split(/\s+/).filter(Boolean);

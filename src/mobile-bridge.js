@@ -518,7 +518,9 @@
         cachedShuffled = [...ALL_CHARACTERS].sort(() => Math.random() - 0.5);
       }
       const pool = payload.random && !q ? (cachedShuffled || ALL_CHARACTERS) : ALL_CHARACTERS;
-      const byCat = cat !== 'All' ? pool.filter((m) => m.category === cat) : pool;
+      const byCat = cat === 'Mature'
+        ? pool.filter((m) => Boolean(m.isMature))
+        : (cat !== 'All' ? pool.filter((m) => m.category === cat) : pool);
 
       let filtered = byCat;
       if (q) {
