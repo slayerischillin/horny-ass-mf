@@ -378,6 +378,17 @@ function renderChat() {
   const chat = getActiveChat();
   const shell = document.querySelector('.app-shell');
   if (shell) shell.classList.toggle('in-chat', Boolean(chat));
+  document.body.classList.toggle('in-chat', Boolean(chat));
+  if (!chat) {
+    document.body.classList.remove('keyboard-open');
+    if (shell) {
+      shell.style.top = '';
+      shell.style.bottom = '';
+      shell.style.height = '';
+    }
+    $('chatView')?.classList.remove('tools-open');
+    document.querySelector('.chat-composer')?.classList.remove('tools-open', 'is-generating');
+  }
 
   $('exploreView').hidden = Boolean(chat) || state.viewMode !== 'explore';
   $('personasView').hidden = Boolean(chat) || state.viewMode !== 'personas';
@@ -419,9 +430,12 @@ function renderChat() {
     chatTierBtn.classList.toggle('tier-standard-btn', curTier !== 'Mature');
   }
   if ($('messageInput')) {
-    $('messageInput').placeholder = isTexting
-      ? `Text ${chat.narratorName || 'character'}... (Enter to send, Shift+Enter for new line)`
-      : 'Describe your action or dialogue... (Enter to send, Shift+Enter for new line)';
+    const mobileView = window.innerWidth <= 820;
+    $('messageInput').placeholder = mobileView
+      ? (isTexting ? `Message ${chat.narratorName || ''}...` : 'Action or dialogue...')
+      : (isTexting
+        ? `Text ${chat.narratorName || 'character'}... (Enter to send, Shift+Enter for new line)`
+        : 'Describe your action or dialogue... (Enter to send, Shift+Enter for new line)');
   }
 
   const container = $('chatMessages');
@@ -552,6 +566,10 @@ function renderChat() {
 
     actions.append(editBtn, pinBtn, rewindBtn);
     footer.appendChild(actions);
+    bubble.addEventListener('click', (e) => {
+      if (window.innerWidth > 820 || e.target.closest('button')) return;
+      row.classList.toggle('msg-active');
+    });
     col.append(head, bubble, footer);
     row.append(av, col);
     container.appendChild(row);
@@ -623,6 +641,7 @@ function renderChat() {
   $('retryBtn').disabled = state.isGenerating || chat.messages.length === 0;
   $('continueBtn').disabled = state.isGenerating || chat.messages.length === 0;
   $('stopBtn').hidden = !state.isGenerating;
+  document.querySelector('.chat-composer')?.classList.toggle('is-generating', state.isGenerating);
   $('memoryDrawer').hidden = !state.drawerOpen;
   if (state.drawerOpen) renderDrawer();
 }
@@ -2149,22 +2168,70 @@ $('messageInput').addEventListener('keydown', (e) => {
     $('sendBtn').click();
   }
 });
+function syncMobileViewport() {
+  if (window.innerWidth > 820) return;
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const work = document.querySelector('.workspace');
+  const pane = document.querySelector('.center-pane');
+  const cv = $('chatView');
+  if (work) work.scrollTop = 0;
+  if (pane) pane.scrollTop = 0;
+  if (cv) cv.scrollTop = 0;
+
+  const shell = document.querySelector('.app-shell');
+  if (!shell) return;
+  const vv = window.visualViewport;
+  if (!vv) return;
+
+  const kbOpen = vv.height < window.innerHeight - 90 || (document.activeElement === $('messageInput') && vv.height < window.innerHeight * 0.86);
+  document.body.classList.toggle('keyboard-open', kbOpen);
+
+  if (document.body.classList.contains('in-chat')) {
+    if (kbOpen) {
+      shell.style.top = `${Math.max(0, vv.offsetTop)}px`;
+      shell.style.bottom = 'auto';
+      shell.style.height = `${Math.max(240, vv.height)}px`;
+    } else {
+      shell.style.top = '';
+      shell.style.bottom = '';
+      shell.style.height = '';
+    }
+  } else {
+    shell.style.top = '';
+    shell.style.bottom = '';
+    const barH = document.querySelector('.titlebar')?.getBoundingClientRect().height || 0;
+    shell.style.height = kbOpen ? `${Math.max(240, vv.height - barH)}px` : '';
+  }
+  if ($('chatMessages')) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+}
+
+if ($('mobileChatMoreBtn')) {
+  $('mobileChatMoreBtn').onclick = (e) => {
+    e.stopPropagation();
+    $('chatView')?.classList.toggle('tools-open');
+  };
+}
+if ($('mobileComposerMoreBtn')) {
+  $('mobileComposerMoreBtn').onclick = (e) => {
+    e.stopPropagation();
+    document.querySelector('.chat-composer')?.classList.toggle('tools-open');
+    syncMobileViewport();
+  };
+}
 $('messageInput').addEventListener('focus', () => {
-  setTimeout(() => {
-    if ($('chatMessages')) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
-  }, 240);
+  syncMobileViewport();
+  setTimeout(syncMobileViewport, 80);
+  setTimeout(syncMobileViewport, 280);
+});
+$('messageInput').addEventListener('blur', () => {
+  setTimeout(syncMobileViewport, 60);
+  setTimeout(syncMobileViewport, 260);
 });
 if (window.visualViewport) {
-  const syncViewport = () => {
-    if (window.innerWidth > 820) return;
-    const shell = document.querySelector('.app-shell');
-    const bar = document.querySelector('.titlebar');
-    if (!shell || !bar) return;
-    const h = Math.max(260, window.visualViewport.height - bar.getBoundingClientRect().height);
-    shell.style.height = `${h}px`;
-    if ($('chatMessages')) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
-  };
-  window.visualViewport.addEventListener('resize', syncViewport);
+  window.visualViewport.addEventListener('resize', syncMobileViewport);
+  window.visualViewport.addEventListener('scroll', syncMobileViewport);
 }
 $('enhanceBtn').onclick = async () => {
   const chat = getActiveChat();

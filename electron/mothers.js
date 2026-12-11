@@ -367,6 +367,9 @@ const ICONIC_CHARACTERS_CATALOG = [
 function buildMotherCatalog() {
   const seen = new Set();
   const list = [];
+  const BUNDLED_DEFAULT_AVATARS = {
+    'momo ayase': 'assets/mothers/momo-ayase.jpg'
+  };
 
   const pushEntry = (entry) => {
     const key = entry.name.toLowerCase();
@@ -399,6 +402,7 @@ function buildMotherCatalog() {
       pushEntry({
         name: cleanName,
         searchName: cleanName,
+        defaultAvatar: BUNDLED_DEFAULT_AVATARS[cleanName.toLowerCase()] || '',
         role: 'Character',
         title: cleanName,
         universe,
