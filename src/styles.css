@@ -1629,3 +1629,46 @@ dialog h2 { margin: 0 0 6px; font-size: 20px; }
 .modal-x-btn:active {
   transform: scale(0.94);
 }
+
+
+/* Search Clear Button & Category Chips Mobile Scroll */
+.swerve-clear-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d4d4de;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.swerve-clear-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.swerve-tab.active {
+  background: var(--accent-soft);
+  color: #fff;
+  border: 1px solid rgba(240, 110, 79, 0.45);
+}
+@media (max-width: 820px) {
+  .swerve-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    touch-action: pan-x;
+    margin-bottom: 12px;
+  }
+  .swerve-tabs::-webkit-scrollbar { display: none; }
+  .swerve-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 7px 13px;
+  }
+}

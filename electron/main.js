@@ -4,7 +4,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const { WORLDS } = require('./worlds');
-const { ALL_CHARACTERS, hydrateCharacter } = require('./characterUniverse');
+const { ALL_CHARACTERS, hydrateCharacter, searchCharacters } = require('./characterUniverse');
 const { containsBannedContent, checkMinorSafety, checkCensorSafety } = require('./banList');
 const { ensureLifeState, grantXp, advanceDay } = require('./lifeSim');
 const { findCachedFile, resolveMotherPortrait, downloadToCache } = require('./portraitFetcher');
@@ -183,15 +183,8 @@ ipcMain.handle('mothers:query', (_event, payload = {}) => {
   const cat = String(payload.category || 'All');
   const offset = Math.max(0, Number(payload.offset || 0));
   const limit = Math.min(120, Math.max(12, Number(payload.limit || 48)));
-  const pool = payload.random ? getShuffledCharacters(Boolean(payload.reshuffle)) : ALL_CHARACTERS;
-
-  const filtered = q || cat !== 'All'
-    ? pool.filter((m) => {
-        if (cat !== 'All' && m.category !== cat) return false;
-        if (!q) return true;
-        return m.searchBlob.includes(q);
-      })
-    : pool;
+  const pool = payload.random && !q ? getShuffledCharacters(Boolean(payload.reshuffle)) : ALL_CHARACTERS;
+  const filtered = searchCharacters(pool, q, cat);
 
   const page = filtered.slice(offset, offset + limit).map((m) =>
     hydrateCharacter(m, store.motherPortraits || {}, (id) => findCachedFile(app, id))

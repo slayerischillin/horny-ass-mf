@@ -61,7 +61,68 @@ function hydrateCharacter(c, customPortraits = {}, cachedLookupFn = null) {
   };
 }
 
+function normText(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’`.]/g, '')
+    .trim();
+}
+
+function editDist(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => i);
+  for (let j = 1; j <= b.length; j += 1) {
+    let prev = dp[0];
+    dp[0] = j;
+    for (let i = 1; i <= a.length; i += 1) {
+      const tmp = dp[i];
+      dp[i] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[i], dp[i - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[a.length];
+}
+
+function searchCharacters(pool, rawQuery, cat = 'All') {
+  const q = normText(rawQuery);
+  const byCat = cat && cat !== 'All' ? pool.filter((m) => m.category === cat) : pool;
+  if (!q) return byCat;
+
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const scored = [];
+
+  for (const m of byCat) {
+    const nameNorm = normText(m.name);
+    const nameWords = nameNorm.split(/\s+/).filter(Boolean);
+    const blob = normText(`${m.name} ${m.searchName || ''} ${m.title || ''} ${m.universe || ''} ${m.category || ''} ${m.vibe || ''}`);
+    const blobWords = blob.split(/\s+/).filter(Boolean);
+
+    let score = 0;
+    if (nameNorm === q) score = 1000;
+    else if (nameNorm.startsWith(q)) score = 600;
+    else if (tokens.every((t) => nameWords.some((w) => w.startsWith(t)))) score = 350;
+    else if (tokens.every((t) => blob.includes(t))) score = 150;
+    else {
+      const fuzzyAll = tokens.every((t) => {
+        if (blob.includes(t)) return true;
+        if (t.length < 3) return false;
+        const maxD = t.length >= 6 ? 2 : 1;
+        return blobWords.some((w) => editDist(t, w.slice(0, t.length + maxD)) <= maxD || editDist(t, w) <= maxD);
+      });
+      if (fuzzyAll) score = 45;
+    }
+
+    if (score > 0) scored.push({ m, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((x) => x.m);
+}
+
 module.exports = {
   ALL_CHARACTERS,
-  hydrateCharacter
+  hydrateCharacter,
+  searchCharacters
 };

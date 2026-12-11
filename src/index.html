@@ -101,6 +101,7 @@
               <div class="swerve-search-bar">
                 <svg class="swerve-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <input id="worldSearchInput" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search characters, anime, or celebs..." />
+                <button class="swerve-clear-btn" type="button" id="clearSearchBtn" hidden aria-label="Clear search">✕</button>
                 <button class="swerve-search-btn" type="button" id="worldSearchBtn">Search</button>
               </div>
               <div class="swerve-quick-row">
@@ -111,7 +112,16 @@
             </div>
           </div>
 
-          <div class="section-header-row">
+          <div class="swerve-tabs" id="exploreCategoryTabs">
+            <button class="swerve-tab active" type="button" data-cat="All">All</button>
+            <button class="swerve-tab" type="button" data-cat="Anime">Anime</button>
+            <button class="swerve-tab" type="button" data-cat="Music & Celebs">Music &amp; Celebs</button>
+            <button class="swerve-tab" type="button" data-cat="Gaming">Gaming</button>
+            <button class="swerve-tab" type="button" data-cat="Comics & Movies">Comics &amp; Movies</button>
+            <button class="swerve-tab" type="button" data-cat="Myth & Legends">Myth &amp; Legends</button>
+          </div>
+
+          <div class="section-header-row" id="exploreResultsAnchor">
             <h2>Characters</h2>
             <span class="muted" id="exploreCharCount">Randomized feed</span>
           </div>

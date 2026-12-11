@@ -1335,23 +1335,55 @@ $('navCustomRpg').onclick = () => openCreateDialog('custom');
 $('heroQuickStartBtn').onclick = () => openCreateDialog('naruto');
 $('shuffleExploreBtn').onclick = () => loadExploreCharacters(true, true);
 $('heroPersonaBtn').onclick = () => $('navPersonas').click();
+function syncSearchClearBtn() {
+  const clearBtn = $('clearSearchBtn');
+  if (clearBtn) clearBtn.hidden = !String($('worldSearchInput')?.value || '').trim();
+}
+
 async function executeExploreSearch(scrollToResults = false) {
   const inp = $('worldSearchInput');
   state.searchQuery = inp ? inp.value : '';
   state.motherSearch = state.searchQuery;
+  syncSearchClearBtn();
   renderWorldsGrid();
   await loadExploreCharacters(true, false);
   if (scrollToResults) {
     if (inp) inp.blur();
-    const grid = $('exploreCharsGrid');
-    if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => {
+      const ev = $('exploreView');
+      const anchor = $('exploreResultsAnchor') || $('exploreCharsGrid');
+      if (ev && anchor) {
+        ev.scrollTo({ top: Math.max(0, anchor.offsetTop - 12), behavior: 'smooth' });
+      }
+    }, 90);
   }
 }
 
 $('worldSearchBtn').onclick = () => executeExploreSearch(true);
+if ($('clearSearchBtn')) {
+  $('clearSearchBtn').onclick = () => {
+    if ($('worldSearchInput')) $('worldSearchInput').value = '';
+    state.motherCategory = 'All';
+    document.querySelectorAll('#exploreCategoryTabs .swerve-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.cat === 'All');
+    });
+    executeExploreSearch(false);
+  };
+}
+document.querySelectorAll('#exploreCategoryTabs .swerve-tab').forEach((tab) => {
+  tab.onclick = () => {
+    state.motherCategory = tab.dataset.cat || 'All';
+    document.querySelectorAll('#exploreCategoryTabs .swerve-tab').forEach((t) => {
+      t.classList.toggle('active', t === tab);
+    });
+    loadExploreCharacters(true, false);
+  };
+});
 $('dismissErrorBtn').onclick = () => showError('');
 
+let exploreQuerySeq = 0;
 async function loadExploreCharacters(reset = true, reshuffle = false) {
+  const seq = ++exploreQuerySeq;
   if (reset) {
     state.motherOffset = 0;
     state.motherItems = [];
@@ -1359,12 +1391,13 @@ async function loadExploreCharacters(reset = true, reshuffle = false) {
   const hasQuery = Boolean(String(state.motherSearch || '').trim());
   const res = await window.arcforge.queryMothers({
     search: state.motherSearch,
-    category: 'All',
+    category: state.motherCategory || 'All',
     random: !hasQuery,
     reshuffle,
     offset: state.motherOffset,
     limit: 36
   });
+  if (seq !== exploreQuerySeq) return;
   state.mothersCount = res.totalCatalog;
   state.motherTotalMatched = res.totalMatched;
   state.motherItems = reset ? res.items : [...state.motherItems, ...res.items];
@@ -1649,7 +1682,25 @@ function renderExploreCharacters() {
   portraitQueue.length = 0;
   grid.replaceChildren();
   if ($('exploreCharCount')) {
-    $('exploreCharCount').textContent = `Showing ${state.motherItems.length} of ${state.motherTotalMatched} randomized characters`;
+    const qLabel = String(state.motherSearch || '').trim();
+    const catLabel = state.motherCategory && state.motherCategory !== 'All' ? state.motherCategory : '';
+    if (qLabel || catLabel) {
+      $('exploreCharCount').textContent = `${state.motherTotalMatched} matches${qLabel ? ` for "${qLabel}"` : ''}${catLabel ? ` in ${catLabel}` : ''}`;
+    } else {
+      $('exploreCharCount').textContent = `Showing ${state.motherItems.length} of ${state.motherTotalMatched} randomized characters`;
+    }
+  }
+
+  if (state.motherItems.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'mem-card';
+    empty.style.gridColumn = '1 / -1';
+    empty.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><span>No characters matched "${escapeHtml(state.motherSearch || state.motherCategory)}".</span><button class="btn primary" type="button" id="emptyResetSearchBtn">Reset Search</button></div>`;
+    grid.appendChild(empty);
+    const rBtn = $('emptyResetSearchBtn');
+    if (rBtn) rBtn.onclick = () => $('clearSearchBtn')?.click();
+    $('loadMoreMothersBtn').hidden = true;
+    return;
   }
 
   state.motherItems.forEach((m, idx) => {
@@ -1665,6 +1716,7 @@ let exploreSearchTimer = null;
 $('worldSearchInput').addEventListener('input', (e) => {
   state.searchQuery = e.target.value;
   state.motherSearch = state.searchQuery;
+  syncSearchClearBtn();
   renderWorldsGrid();
   clearTimeout(exploreSearchTimer);
   exploreSearchTimer = setTimeout(() => loadExploreCharacters(true, false), 140);
