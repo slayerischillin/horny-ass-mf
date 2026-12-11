@@ -80,6 +80,7 @@ const FEATURED_MOTHERS = [
     name: 'Kim Kardashian',
     shortName: 'Kim Kardashian',
     searchName: 'Kim Kardashian',
+    defaultAvatar: 'assets/mothers/kim-kardashian.jpg',
     role: 'Calabasas Mogul',
     customTitle: 'Kim Kardashian',
     universe: 'Cinema, TV & Fashion Stars',

@@ -1439,10 +1439,11 @@ function setMediaPortrait(mediaEl, imgUrl, initials, accent) {
 }
 
 function pumpPortraitQueue() {
-  while (portraitWorkers < 4 && portraitQueue.length > 0) {
+  while (portraitWorkers < 8 && portraitQueue.length > 0) {
     const job = portraitQueue.shift();
     if (!job || !job.mother.portraitPending) continue;
     portraitWorkers++;
+    if (job.crestEl) job.crestEl.classList.add('is-loading');
     window.arcforge
       .resolveMotherPortrait(job.mother.id)
       .then((url) => {
@@ -1459,6 +1460,7 @@ function pumpPortraitQueue() {
         job.mother.portraitPending = false;
       })
       .finally(() => {
+        if (job.crestEl) job.crestEl.classList.remove('is-loading');
         portraitWorkers--;
         pumpPortraitQueue();
       });
@@ -2411,18 +2413,66 @@ function initMobileNav() {
   if (mSettings) mSettings.addEventListener('click', () => { setMobileDrawer(false); $('openSettingsBtn')?.click(); });
 }
 
+function setSplashProgress(pct, label) {
+  const fill = document.getElementById('splashBarFill');
+  const txt = document.getElementById('splashStatus');
+  if (fill) fill.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+  if (txt && label) txt.textContent = label;
+}
+
+function hideSplashScreen() {
+  const splash = document.getElementById('appSplashScreen');
+  if (!splash) return;
+  setSplashProgress(100, 'Ready');
+  setTimeout(() => {
+    splash.classList.add('is-done');
+  }, 160);
+}
+
+async function preloadInitialPortraits() {
+  const pending = state.motherItems.filter((m) => m.portraitPending).slice(0, 12);
+  if (pending.length === 0) return;
+  let doneCount = 0;
+  const resolveAll = Promise.all(
+    pending.map(async (m) => {
+      try {
+        const url = await window.arcforge.resolveMotherPortrait(m.id);
+        m.portraitPending = false;
+        if (url) {
+          m.avatar = url;
+          const card = document.querySelector(`.swerve-card[data-mother-id="${m.id}"] .swerve-card-media`);
+          if (card) {
+            const initials = m.name.split(' ').slice(0, 2).map((s) => s[0] || '').join('').toUpperCase();
+            setMediaPortrait(card, url, initials, m.accent);
+          }
+        }
+      } catch {}
+      doneCount += 1;
+      setSplashProgress(45 + Math.round((doneCount / pending.length) * 52), `Loading character portraits (${doneCount}/${pending.length})…`);
+    })
+  );
+  const capTimeout = new Promise((resolve) => setTimeout(resolve, 3200));
+  await Promise.race([resolveAll, capTimeout]);
+}
+
 // Boot
+setSplashProgress(18, 'Connecting to engine…');
 window.arcforge.init().then(async ({ store, worlds, mothersCount, ollama }) => {
   state.store = store;
   state.worlds = worlds;
   state.mothersCount = mothersCount || 823;
   state.ollama = ollama;
+  setSplashProgress(36, 'Loading character catalog…');
   renderWorldsGrid();
   renderAll();
-  initBirthdayGate(store);
   initLifeSimControls();
   initMobileNav();
   await loadExploreCharacters(true, true);
+  setSplashProgress(48, 'Preloading portraits…');
+  await preloadInitialPortraits();
+  hideSplashScreen();
+  initBirthdayGate(store);
 }).catch((err) => {
+  hideSplashScreen();
   showError(err.message || 'Failed to initialize Arcforge Worlds.');
 });
